@@ -44,9 +44,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      # `path` must be a newline-delimited STRING. A YAML sequence here is a
+      # schema type error that fails workflow validation before any job runs
+      # (0 jobs created, run name falls back to the file path).
       - uses: actions/cache@v4
         with:
-          path: [~/.cargo/registry, ~/.cargo/git, target, ~/.cache/solana]
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+            ~/.cache/solana
           key: ${{ runner.os }}-sbf-${{ hashFiles('**/Cargo.lock') }}
       - name: install solana toolchain
         run: |
