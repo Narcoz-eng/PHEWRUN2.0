@@ -1,0 +1,537 @@
+<title>Phew Run — Concept A · Institutional</title>
+<style>
+:root{
+  --paper:#F6F7F9; --card:#FFFFFF; --ink:#11161D; --ink-2:#39424F; --ink-3:#6B7686;
+  --rule:#DFE3E9; --rule-2:#EDF0F4;
+  --accent:#2B4C7E; --accent-soft:#E8EDF5;
+  --ok:#1F6B4F; --ok-bg:#E6F1EC; --warn:#8A5A12; --warn-bg:#FAF0DF; --crit:#9A2C2C; --crit-bg:#F8E8E8;
+  --shadow:0 1px 2px rgba(17,22,29,.04),0 8px 24px -16px rgba(17,22,29,.18);
+  --serif:ui-serif,"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+  --sans:ui-sans-serif,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,"SF Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --paper:#0E1116; --card:#151A22; --ink:#EDF0F4; --ink-2:#AEB8C6; --ink-3:#7A8595;
+  --rule:#242C38; --rule-2:#1C232D; --accent:#8FB2E0; --accent-soft:#1A2433;
+  --ok:#6FCFA4; --ok-bg:#12241C; --warn:#E0B467; --warn-bg:#2A2114; --crit:#E88C8C; --crit-bg:#2C1818;
+  --shadow:0 1px 2px rgba(0,0,0,.5),0 8px 24px -16px rgba(0,0,0,.8);
+}}
+:root[data-theme="dark"]{
+  --paper:#0E1116; --card:#151A22; --ink:#EDF0F4; --ink-2:#AEB8C6; --ink-3:#7A8595;
+  --rule:#242C38; --rule-2:#1C232D; --accent:#8FB2E0; --accent-soft:#1A2433;
+  --ok:#6FCFA4; --ok-bg:#12241C; --warn:#E0B467; --warn-bg:#2A2114; --crit:#E88C8C; --crit-bg:#2C1818;
+  --shadow:0 1px 2px rgba(0,0,0,.5),0 8px 24px -16px rgba(0,0,0,.8);
+}
+:root[data-theme="light"]{
+  --paper:#F6F7F9; --card:#FFFFFF; --ink:#11161D; --ink-2:#39424F; --ink-3:#6B7686;
+  --rule:#DFE3E9; --rule-2:#EDF0F4; --accent:#2B4C7E; --accent-soft:#E8EDF5;
+  --ok:#1F6B4F; --ok-bg:#E6F1EC; --warn:#8A5A12; --warn-bg:#FAF0DF; --crit:#9A2C2C; --crit-bg:#F8E8E8;
+  --shadow:0 1px 2px rgba(17,22,29,.04),0 8px 24px -16px rgba(17,22,29,.18);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--serif);font-weight:600;margin:0;text-wrap:balance;letter-spacing:-.01em}
+h1{font-size:clamp(1.9rem,4vw,2.9rem);line-height:1.12}
+h2{font-size:1.35rem}h3{font-size:1.05rem}
+a{color:inherit}
+.num{font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.lbl{font-size:.68rem;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+/* chrome */
+.proto{background:var(--ink);color:var(--paper);font-size:.72rem;letter-spacing:.06em;padding:7px 16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;text-transform:uppercase}
+.proto b{color:#FFC866}
+.proto .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.proto button{background:transparent;border:1px solid rgba(255,255,255,.28);color:inherit;padding:3px 9px;border-radius:3px;font-size:.68rem;letter-spacing:.06em;text-transform:uppercase}
+.proto button[aria-pressed="true"]{background:var(--paper);color:var(--ink);border-color:var(--paper)}
+
+.shell{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+.side{border-right:1px solid var(--rule);background:var(--card);padding:22px 0;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh;overflow:auto}
+.brand{padding:0 20px 20px;display:flex;align-items:baseline;gap:9px;border-bottom:1px solid var(--rule-2);margin-bottom:14px}
+.brand .m{font-family:var(--serif);font-size:1.3rem;letter-spacing:-.02em}
+.brand .t{font-size:.6rem;letter-spacing:.16em;color:var(--ink-3);text-transform:uppercase}
+.nav{display:flex;flex-direction:column;gap:1px;padding:0 10px}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;padding:8px 10px;border-radius:4px;color:var(--ink-2);font-size:.875rem}
+.nav button:hover{background:var(--rule-2);color:var(--ink)}
+.nav button[aria-current="page"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav .grp{padding:16px 10px 6px}
+.side .foot{margin-top:auto;padding:16px 20px;border-top:1px solid var(--rule-2);font-size:.78rem;color:var(--ink-3)}
+
+main{min-width:0}
+.topbar{display:flex;align-items:center;gap:14px;padding:14px 32px;border-bottom:1px solid var(--rule);background:var(--card);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+.topbar .crumb{font-size:.8rem;color:var(--ink-3)}
+.topbar .sp{margin-left:auto;display:flex;gap:10px;align-items:center}
+.wallet{display:flex;align-items:center;gap:8px;border:1px solid var(--rule);border-radius:4px;padding:5px 11px;font-size:.8rem;background:var(--paper)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.wrap{padding:28px 32px 80px;max-width:1180px}
+.stack{display:flex;flex-direction:column;gap:26px}
+
+.btn{border:1px solid var(--accent);background:var(--accent);color:#fff;padding:8px 16px;border-radius:4px;font-size:.86rem;font-weight:600}
+:root[data-theme="dark"] .btn,[data-theme="dark"] .btn{color:#0E1116}
+@media (prefers-color-scheme:dark){.btn{color:#0E1116}}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.quiet{background:transparent;border-color:var(--rule);color:var(--ink-2)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+
+.panel{background:var(--card);border:1px solid var(--rule);border-radius:6px;box-shadow:var(--shadow)}
+.panel>header{padding:14px 18px;border-bottom:1px solid var(--rule-2);display:flex;align-items:center;gap:12px}
+.panel>header .sp{margin-left:auto}
+.panel .bd{padding:18px}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.kpi{background:var(--card);padding:16px 18px}
+.kpi .v{font-family:var(--serif);font-size:1.65rem;line-height:1.1;margin-top:6px;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:.76rem;color:var(--ink-3);margin-top:4px}
+
+table{width:100%;border-collapse:collapse;font-size:.875rem}
+.tw{overflow-x:auto}
+th{text-align:left;font-size:.68rem;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-3);font-weight:600;padding:9px 14px;border-bottom:1px solid var(--rule);white-space:nowrap}
+td{padding:11px 14px;border-bottom:1px solid var(--rule-2);vertical-align:middle;white-space:nowrap}
+tbody tr:hover{background:var(--rule-2)}
+tbody tr{cursor:pointer}
+td.n{font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:.84rem}
+
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;font-weight:700;padding:3px 8px;border-radius:3px;white-space:nowrap}
+.pill.lock{background:var(--warn-bg);color:var(--warn)}
+.pill.open{background:var(--ok-bg);color:var(--ok)}
+.pill.red{background:var(--rule-2);color:var(--ink-3)}
+.pill.soon{background:var(--accent-soft);color:var(--accent)}
+.band{display:inline-block;font-size:.68rem;letter-spacing:.07em;text-transform:uppercase;font-weight:700;padding:3px 8px;border-radius:3px;border:1px solid currentColor}
+.b-Common{color:var(--ink-3)}.b-Rare{color:#2B6CA3}.b-Epic{color:#6B3FA0}.b-Legendary{color:#9A6B12}.b-Mythic{color:#A32B5E}
+
+/* NFT plate — auction catalogue treatment */
+.plate{background:var(--card);border:1px solid var(--rule);border-radius:4px;overflow:hidden;box-shadow:var(--shadow);transition:box-shadow .18s,transform .18s}
+.plate:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(17,22,29,.06),0 20px 36px -20px rgba(17,22,29,.3)}
+.plate .img{aspect-ratio:1;padding:16px;background:var(--rule-2);display:block}
+.plate canvas{width:100%;height:100%;display:block;border:1px solid var(--rule);background:var(--card)}
+.plate .cap{padding:12px 14px;border-top:1px solid var(--rule-2)}
+.plate .cap .t{font-family:var(--serif);font-size:.98rem}
+.plate .cap .s{font-size:.75rem;color:var(--ink-3);margin-top:2px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fill,minmax(216px,1fr))}
+
+.dl{display:grid;grid-template-columns:auto 1fr;gap:0}
+.dl dt{padding:9px 0;border-bottom:1px solid var(--rule-2);font-size:.78rem;color:var(--ink-3);padding-right:28px;white-space:nowrap}
+.dl dd{padding:9px 0;border-bottom:1px solid var(--rule-2);margin:0;text-align:right;font-variant-numeric:tabular-nums;font-size:.875rem}
+.note{background:var(--accent-soft);border-left:2px solid var(--accent);padding:11px 14px;font-size:.82rem;color:var(--ink-2);border-radius:0 4px 4px 0}
+.warnbox{background:var(--warn-bg);border-left:2px solid var(--warn);padding:11px 14px;font-size:.82rem;border-radius:0 4px 4px 0}
+.cols{display:grid;grid-template-columns:1.55fr 1fr;gap:22px;align-items:start}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.field input,.field select{font:inherit;padding:9px 11px;border:1px solid var(--rule);border-radius:4px;background:var(--paper);color:var(--ink);width:100%}
+.seg{display:flex;gap:0;border:1px solid var(--rule);border-radius:4px;overflow:hidden;width:fit-content;flex-wrap:wrap}
+.seg button{background:var(--card);border:0;border-right:1px solid var(--rule);padding:7px 14px;font-size:.82rem;color:var(--ink-2)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.steps{display:flex;gap:0;border-bottom:1px solid var(--rule);margin-bottom:22px;overflow-x:auto}
+.steps div{padding:9px 16px;font-size:.8rem;color:var(--ink-3);border-bottom:2px solid transparent;white-space:nowrap}
+.steps div.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+.hero{padding:70px 0 44px;border-bottom:1px solid var(--rule)}
+.hero p.lede{font-size:1.1rem;color:var(--ink-2);max-width:62ch;margin:18px 0 26px}
+.sk{background:linear-gradient(90deg,var(--rule-2),var(--rule),var(--rule-2));background-size:200% 100%;animation:sh 1.3s linear infinite;border-radius:3px;height:12px}
+@keyframes sh{to{background-position:-200% 0}}
+.empty{text-align:center;padding:56px 20px;color:var(--ink-3)}
+.empty h3{color:var(--ink);margin-bottom:8px}
+.err{border:1px solid var(--crit);background:var(--crit-bg);color:var(--crit);padding:14px 16px;border-radius:4px;display:flex;gap:12px;align-items:flex-start}
+.modal{position:fixed;inset:0;background:rgba(10,14,20,.5);display:grid;place-items:center;z-index:50;padding:20px}
+.modal .box{background:var(--card);border-radius:8px;max-width:430px;width:100%;box-shadow:0 30px 70px -20px rgba(0,0,0,.4);overflow:hidden}
+.wlist{display:flex;flex-direction:column}
+.wlist button{display:flex;align-items:center;gap:12px;padding:13px 18px;background:none;border:0;border-top:1px solid var(--rule-2);text-align:left;color:var(--ink)}
+.wlist button:hover{background:var(--rule-2)}
+.wi{width:28px;height:28px;border-radius:6px;background:var(--accent-soft);display:grid;place-items:center;font-size:.72rem;font-weight:700;color:var(--accent);flex:none}
+.spin{width:15px;height:15px;border:2px solid var(--rule);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+body.mob .shell{grid-template-columns:1fr;max-width:414px;margin:18px auto;border:10px solid #22262E;border-radius:30px;overflow:hidden;min-height:760px;box-shadow:0 30px 70px -30px rgba(0,0,0,.5)}
+body.mob .side{display:none}
+body.mob .wrap,body.mob .topbar{padding-left:16px;padding-right:16px}
+body.mob .cols{grid-template-columns:1fr}
+body.mob .grid{grid-template-columns:1fr 1fr}
+@media (max-width:900px){
+  .shell{grid-template-columns:1fr}
+  .side{position:static;height:auto;flex-direction:row;overflow-x:auto;gap:0;padding:10px}
+  .side .foot,.brand{display:none}
+  .nav{flex-direction:row;padding:0}
+  .nav .grp{display:none}
+  .nav button{white-space:nowrap}
+  .cols{grid-template-columns:1fr}
+  .wrap,.topbar{padding-left:16px;padding-right:16px}
+}
+</style>
+
+<div class="proto">
+  <span><b>Prototype</b> — Concept A · Institutional</span>
+  <span>Static sample data. No wallet, no RPC, no transactions.</span>
+  <span class="sp">
+    <button id="t-mob" aria-pressed="false">Mobile</button>
+    <button id="t-state" aria-pressed="false">States</button>
+    <button id="t-theme">Theme</button>
+  </span>
+</div>
+
+<div id="statebar" hidden style="padding:8px 16px;border-bottom:1px solid var(--rule);background:var(--card);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+  <span class="lbl">Screen state</span>
+  <span class="seg" id="seg-state">
+    <button data-s="ready" aria-pressed="true">Ready</button>
+    <button data-s="loading" aria-pressed="false">Loading</button>
+    <button data-s="empty" aria-pressed="false">Empty</button>
+    <button data-s="error" aria-pressed="false">Error</button>
+    <button data-s="pending" aria-pressed="false">Tx pending</button>
+  </span>
+</div>
+
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="m">Phew Run</span><span class="t">Custody</span></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="foot"><div class="lbl">Verified</div><div class="num" style="font-size:.78rem">slot 312,884,019</div></div>
+  </aside>
+  <main>
+    <div class="topbar">
+      <span class="crumb" id="crumb"></span>
+      <span class="sp">
+        <span class="wallet"><span class="dot"></span><span class="num">7xKX…9fQa</span></span>
+        <button class="btn ghost" id="btn-connect">Wallet</button>
+      </span>
+    </div>
+    <div class="wrap"><div id="view"></div></div>
+  </main>
+</div>
+<div id="modal"></div>
+
+<script>
+const POS=[
+ {id:"PR-00412",sym:"BONK",name:"Bonk",mint:"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",amt:"12,500,000",usd:"4,812.40",state:"LOCKED",unlock:"14 Mar 2027",left:"472 days",tier:"Diamond",band:"Legendary",type:"Token Lock",yield:false,coll:"BONK Vault Keepers",made:"14 Mar 2026",seed:412},
+ {id:"PR-00587",sym:"JUP",name:"Jupiter",mint:"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",amt:"4,200",usd:"2,058.00",state:"UNLOCKED",unlock:"20 Nov 2026",left:"Redeemable now",tier:"Gold",band:"Epic",type:"Token Lock",yield:false,coll:"Jupiter Wayfarers",made:"20 May 2026",seed:587},
+ {id:"PR-00901",sym:"WIF",name:"dogwifhat",mint:"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",amt:"850",usd:"1,139.50",state:"LOCKED",unlock:"02 Jan 2027",left:"36 days",tier:"Silver",band:"Rare",type:"Token Lock",yield:false,coll:"Phew Run Genesis",made:"02 Jul 2026",seed:901},
+ {id:"PR-01044",sym:"PYTH",name:"Pyth Network",mint:"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",amt:"25,000",usd:"3,100.00",state:"REDEEMED",unlock:"08 Nov 2026",left:"—",tier:"Bronze",band:"Common",type:"Token Lock",yield:false,coll:"Phew Run Genesis",made:"08 Feb 2026",seed:1044,red:"08 Nov 2026"},
+ {id:"PR-01120",sym:"SOL–USDC",name:"Raydium CLMM",mint:"CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",amt:"Full-range CLMM",usd:"18,402.10",state:"LOCKED",unlock:"01 Jun 2027",left:"551 days",tier:"Diamond",band:"Epic",type:"LP Lock · CLMM",yield:true,fees:"412.80",coll:"Phew Run Genesis",made:"01 Jun 2026",seed:1120}
+];
+const COLLS=[
+ {n:"BONK Vault Keepers",mint:"DezXAZ…B263",items:1284,floor:"2.40",tier:"Project",seed:7},
+ {n:"Jupiter Wayfarers",mint:"JUPyiw…DvCN",items:842,floor:"3.15",tier:"Project",seed:19},
+ {n:"Phew Run Genesis",mint:"— house —",items:9420,floor:"0.78",tier:"House",seed:31}
+];
+const MKT=[
+ {id:"PR-00587",sym:"JUP",px:"2.05",state:"UNLOCKED",band:"Epic",note:"Redeemable immediately"},
+ {id:"PR-00778",sym:"BONK",px:"4.90",state:"LOCKED",band:"Rare",note:"Unlocks 02 Feb 2027"},
+ {id:"PR-00812",sym:"SOL–USDC",px:"19.20",state:"LOCKED",band:"Legendary",note:"Fee-bearing · $412 claimable"},
+ {id:"PR-00990",sym:"WIF",px:"1.18",state:"LOCKED",band:"Common",note:"Unlocks 11 Dec 2026"}
+];
+const ACT=[
+ {t:"2026-11-26 14:02",a:"Fees collected",d:"PR-01120 · 412.80 USDC",s:"ok"},
+ {t:"2026-11-20 09:41",a:"Position unlocked",d:"PR-00587 · now redeemable",s:"ok"},
+ {t:"2026-11-08 17:55",a:"Redeemed",d:"PR-01044 · 25,000 PYTH",s:"ok"},
+ {t:"2026-11-08 17:54",a:"NFT finalized",d:"PR-01044 · burned, rent returned",s:"ok"},
+ {t:"2026-10-02 11:20",a:"Transfer in",d:"PR-00901 · from 4kQz…Lm2",s:"ok"},
+ {t:"2026-09-14 08:03",a:"Lock created",d:"PR-00412 · 12,500,000 BONK",s:"ok"}
+];
+const NAV=[["dash","Dashboard"],["port","Portfolio"],["lock","New token lock"],["lp","New LP lock"],["mkt","Marketplace"],["coll","Collections"],["act","Activity"],["prof","Profile"],["land","Landing page"]];
+const T={LOCKED:["lock","Locked"],UNLOCKED:["open","Unlocked"],REDEEMED:["red","Redeemed"]};
+let screen="dash",st="ready",ctx=null;
+const $=s=>document.querySelector(s);
+const pill=s=>`<span class="pill ${T[s][0]}">${T[s][1]}</span>`;
+const bandEl=b=>`<span class="band b-${b}">${b}</span>`;
+
+/* generative plate art — deterministic from seed, drawn not fetched */
+function art(cv,seed,band){
+  const c=cv.getContext("2d"),W=cv.width=cv.height=300;let s=seed*2654435761%2147483647;
+  const r=()=>(s=s*48271%2147483647)/2147483647;
+  const pal={Common:["#8A94A3","#C3C9D2"],Rare:["#2B6CA3","#7FB2DC"],Epic:["#6B3FA0","#A98BD6"],Legendary:["#9A6B12","#E3BE6B"],Mythic:["#A32B5E","#E291B4"]}[band];
+  c.fillStyle=getComputedStyle(document.body).getPropertyValue("--card");c.fillRect(0,0,W,W);
+  c.save();c.translate(W/2,W/2);
+  for(let i=0;i<34;i++){const a=r()*Math.PI*2,rad=36+r()*104;
+    c.beginPath();c.arc(Math.cos(a)*rad*.42,Math.sin(a)*rad*.42,rad*.34,0,Math.PI*2);
+    c.strokeStyle=(i%3?pal[0]:pal[1])+"44";c.lineWidth=.9;c.stroke();}
+  c.beginPath();c.arc(0,0,52,0,Math.PI*2);c.fillStyle=pal[0]+"22";c.fill();
+  c.strokeStyle=pal[0];c.lineWidth=1.6;c.stroke();
+  for(let i=0;i<5;i++){c.beginPath();c.arc(0,0,62+i*13,r()*2,r()*2+1.5);c.strokeStyle=pal[1]+"99";c.lineWidth=2.4-i*.3;c.stroke();}
+  c.restore();
+}
+function plates(){document.querySelectorAll("canvas[data-seed]").forEach(cv=>art(cv,+cv.dataset.seed,cv.dataset.band))}
+
+/* ---------- screens ---------- */
+const S={};
+S.land=()=>`
+ <div class="hero">
+   <span class="lbl">Solana · Liquidity custody</span>
+   <h1>Locked capital, made transferable.</h1>
+   <p class="lede">Phew Run holds your tokens and liquidity positions in program-owned vaults and issues a single transferable NFT that carries the right to redeem them. Sell the position without touching the lock.</p>
+   <div class="row"><button class="btn" data-go="lock">Create a lock</button><button class="btn quiet" data-go="mkt">Browse marketplace</button></div>
+ </div>
+ <div class="stack" style="margin-top:34px">
+  <div class="kpis">
+   <div class="kpi"><div class="lbl">Total value locked</div><div class="v">$48.2M</div><div class="d">across 12,480 positions</div></div>
+   <div class="kpi"><div class="lbl">Positions issued</div><div class="v">12,480</div><div class="d">11,038 active</div></div>
+   <div class="kpi"><div class="lbl">Redeemed on time</div><div class="v">100%</div><div class="d">no admin can block redemption</div></div>
+   <div class="kpi"><div class="lbl">Collections live</div><div class="v">38</div><div class="d">3 house · 35 project</div></div>
+  </div>
+  <div class="cols">
+    <div class="panel"><header><h2>How a position works</h2></header><div class="bd stack" style="gap:14px">
+      <div><h3>1 · Deposit into a vault</h3><p style="margin:6px 0 0;color:var(--ink-2)">Tokens move into a PDA-controlled vault. The amount and unlock time are written on-chain and can never be changed afterwards.</p></div>
+      <div><h3>2 · Receive the NFT</h3><p style="margin:6px 0 0;color:var(--ink-2)">A Metaplex Core asset is minted in the same transaction. It is the only credential that can redeem the position.</p></div>
+      <div><h3>3 · Hold, trade, or redeem</h3><p style="margin:6px 0 0;color:var(--ink-2)">Transfer the NFT freely while the lock runs. Whoever holds it at unlock redeems it — immediately, with no approval step.</p></div>
+      <div class="note"><strong>Rarity is cosmetic.</strong> Artwork and collectible rarity never change the amount locked, the unlock date, or who may redeem.</div>
+    </div></div>
+    <div class="panel"><header><h2>Two products</h2></header><div class="bd">
+      <dl class="dl">
+        <dt>Token Lock</dt><dd>Principal only</dd>
+        <dt>Trading fees</dt><dd>None — by design</dd>
+        <dt>LP Lock · CLMM</dt><dd>Fee-bearing</dd>
+        <dt>Status</dt><dd><span class="pill soon">V1.5</span></dd>
+      </dl>
+      <div class="warnbox" style="margin-top:14px">A token lock does not generate trading fees. Only a concentrated-liquidity LP lock accrues claimable fees, and only while the pool price sits inside its range.</div>
+    </div></div>
+  </div>
+ </div>`;
+
+S.dash=()=>`
+ <div class="stack">
+  <div><span class="lbl">Overview</span><h1 style="font-size:1.9rem;margin-top:4px">Good evening</h1></div>
+  <div class="kpis">
+   <div class="kpi"><div class="lbl">Portfolio value</div><div class="v">$29,512</div><div class="d">5 positions</div></div>
+   <div class="kpi"><div class="lbl">Redeemable now</div><div class="v" style="color:var(--ok)">$2,058</div><div class="d">1 position unlocked</div></div>
+   <div class="kpi"><div class="lbl">Claimable fees</div><div class="v">$412.80</div><div class="d">PR-01120 · CLMM</div></div>
+   <div class="kpi"><div class="lbl">Next unlock</div><div class="v">36d</div><div class="d">PR-00901 · 02 Jan 2027</div></div>
+  </div>
+  <div class="panel"><header><h2>Positions</h2><span class="sp"><button class="btn" data-go="lock">New lock</button></span></header>
+   <div class="tw"><table><thead><tr><th>Position</th><th>Asset</th><th>Amount</th><th>Value</th><th>Status</th><th>Unlock</th><th>Rarity</th></tr></thead><tbody>
+   ${POS.map(p=>`<tr data-pos="${p.id}"><td class="n">${p.id}</td><td><strong>${p.sym}</strong><div style="font-size:.74rem;color:var(--ink-3)">${p.type}</div></td><td class="n">${p.amt}</td><td class="n">$${p.usd}</td><td>${pill(p.state)}</td><td class="n">${p.state==="UNLOCKED"?'<span style="color:var(--ok)">now</span>':p.unlock}</td><td>${bandEl(p.band)}</td></tr>`).join("")}
+   </tbody></table></div></div>
+  <div class="cols">
+   <div class="panel"><header><h2>Your collection</h2><span class="sp"><button class="btn quiet" data-go="port">View all</button></span></header>
+     <div class="bd"><div class="grid">${POS.slice(0,3).map(nftCard).join("")}</div></div></div>
+   <div class="panel"><header><h2>Recent activity</h2></header><div class="bd stack" style="gap:11px">
+     ${ACT.slice(0,5).map(a=>`<div style="display:flex;gap:10px;align-items:baseline;border-bottom:1px solid var(--rule-2);padding-bottom:10px"><span class="dot" style="background:var(--ok);margin-top:6px"></span><div style="flex:1"><div style="font-size:.875rem">${a.a}</div><div style="font-size:.76rem;color:var(--ink-3)">${a.d}</div></div><div class="num" style="font-size:.72rem;color:var(--ink-3)">${a.t.slice(5,10)}</div></div>`).join("")}
+   </div></div>
+  </div>
+ </div>`;
+
+function nftCard(p){return `<div class="plate" data-pos="${p.id}" tabindex="0" role="button">
+  <div class="img"><canvas data-seed="${p.seed}" data-band="${p.band}"></canvas></div>
+  <div class="cap"><div class="t">${p.coll} #${p.seed}</div>
+  <div class="s">${bandEl(p.band)} ${pill(p.state)}</div></div></div>`}
+
+S.port=()=>{
+ const g=s=>POS.filter(p=>p.state===s);
+ return `<div class="stack">
+  <div class="row"><div><span class="lbl">Holdings</span><h1 style="font-size:1.8rem;margin-top:4px">Portfolio</h1></div>
+   <span style="margin-left:auto" class="seg"><button aria-pressed="true">Cards</button><button aria-pressed="false">Table</button></span></div>
+  ${["UNLOCKED","LOCKED","REDEEMED"].map(s=>{const l=g(s);return `
+   <div class="panel"><header><h2>${T[s][1]}</h2><span class="lbl">${l.length} position${l.length===1?"":"s"}</span>
+     <span class="sp">${s==="UNLOCKED"?'<button class="btn">Redeem all</button>':""}</span></header>
+    <div class="bd">${l.length?`<div class="grid">${l.map(nftCard).join("")}</div>`:`<div class="empty"><h3>Nothing here</h3><p>Positions appear once their lock expires.</p></div>`}</div></div>`}).join("")}
+ </div>`};
+
+S.lock=()=>`
+ <div class="stack">
+  <div><span class="lbl">New position</span><h1 style="font-size:1.8rem;margin-top:4px">Create a token lock</h1></div>
+  <div class="steps"><div class="on">1 · Asset</div><div>2 · Terms</div><div>3 · Collection</div><div>4 · Review</div></div>
+  <div class="cols">
+   <div class="panel"><div class="bd">
+    <div class="field"><span class="lbl">Token</span><select><option>BONK — DezXAZ8z…pPB263</option><option>JUP — JUPyiwrY…NsDvCN</option><option>WIF — EKpQGSJt…65zcjm</option></select>
+      <span style="font-size:.76rem;color:var(--ink-3)">Identified by mint address. Tickers are never used as identifiers.</span></div>
+    <div class="field"><span class="lbl">Amount</span><input value="12,500,000"><span style="font-size:.76rem;color:var(--ink-3)">Balance 41,200,000 BONK</span></div>
+    <div class="field"><span class="lbl">Lock duration</span>
+      <span class="seg"><button aria-pressed="false">None</button><button aria-pressed="false">30d</button><button aria-pressed="false">90d</button><button aria-pressed="true">12m</button><button aria-pressed="false">Custom</button></span>
+      <span style="font-size:.76rem;color:var(--ink-3)">Unlocks 27 Nov 2027. This cannot be changed, extended, or shortened by anyone — including Phew Run.</span></div>
+    <div class="note"><strong>Duration “None” is allowed.</strong> A zero-duration position is redeemable immediately and still mints a full collectible.</div>
+   </div></div>
+   <div class="panel"><header><h3>Summary</h3></header><div class="bd">
+    <dl class="dl">
+      <dt>You deposit</dt><dd class="num">12,500,000 BONK</dd>
+      <dt>You redeem</dt><dd class="num">12,500,000 BONK</dd>
+      <dt>Unlock</dt><dd>27 Nov 2027</dd>
+      <dt>Financial tier</dt><dd>Diamond</dd>
+      <dt>Rarity odds</dt><dd>Mythic 1.50%</dd>
+      <dt>Creation fee</dt><dd class="num">0.08 SOL</dd>
+      <dt>Network + mint</dt><dd class="num">~0.007 SOL</dd>
+      <dt>Redemption fee</dt><dd style="color:var(--ok)">None</dd>
+    </dl>
+    <div class="note" style="margin-top:14px">Fees are charged in SOL, never deducted from your deposit. The amount you deposit is the amount you redeem.</div>
+    <button class="btn" style="width:100%;margin-top:14px" id="do-lock">Review and sign</button>
+   </div></div>
+  </div>
+ </div>`;
+
+S.lp=()=>`
+ <div class="stack">
+  <div class="row"><div><span class="lbl">New position</span><h1 style="font-size:1.8rem;margin-top:4px">Create an LP lock</h1></div><span class="pill soon" style="margin-left:auto">Shipping V1.5</span></div>
+  <div class="warnbox">LP locking is specified and under audit, not yet live. The interface below shows the intended flow.</div>
+  <div class="cols">
+   <div class="panel" style="opacity:.62"><div class="bd">
+    <div class="field"><span class="lbl">Protocol</span><select disabled><option>Raydium CLMM — full-range only</option><option>Raydium CPMM — principal only</option></select></div>
+    <div class="field"><span class="lbl">Position NFT</span><select disabled><option>SOL–USDC · full range · $18,402</option></select></div>
+    <div class="field"><span class="lbl">Lock duration</span><span class="seg"><button disabled aria-pressed="true">12m</button></span></div>
+   </div></div>
+   <div class="panel"><header><h3>What each product does</h3></header><div class="bd">
+     <dl class="dl">
+      <dt>CLMM · fee-bearing</dt><dd><span class="pill open">Fees claimable</span></dd>
+      <dt>CPMM · principal</dt><dd><span class="pill red">No mid-lock fees</span></dd>
+      <dt>Token lock</dt><dd><span class="pill red">No fees</span></dd>
+     </dl>
+     <div class="warnbox" style="margin-top:14px">A concentrated position earns <strong>nothing</strong> while price sits outside its range. V1.5 accepts full-range positions only.</div>
+   </div></div>
+  </div>
+ </div>`;
+
+S.pos=()=>{const p=POS.find(x=>x.id===ctx)||POS[0];const open=p.state==="UNLOCKED";
+ return `<div class="stack">
+  <div class="row"><div><span class="lbl">${p.type}</span><h1 style="font-size:1.8rem;margin-top:4px">${p.id}</h1></div>
+   <span style="margin-left:auto" class="row">${pill(p.state)} ${bandEl(p.band)}</span></div>
+  ${open?`<div class="panel" style="border-color:var(--ok)"><div class="bd row"><div style="flex:1"><h3 style="color:var(--ok)">Redeemable now</h3><p style="margin:4px 0 0;color:var(--ink-2);font-size:.875rem">The lock expired on ${p.unlock}. As the current NFT holder you can withdraw immediately — no waiting period and no approval.</p></div><button class="btn" id="do-redeem">Redeem ${p.amt} ${p.sym}</button></div></div>`:""}
+  <div class="cols">
+   <div class="panel"><header><h2>Position terms</h2><span class="sp lbl">On-chain · authoritative</span></header><div class="bd">
+    <dl class="dl">
+     <dt>Asset</dt><dd>${p.name} (${p.sym})</dd>
+     <dt>Mint</dt><dd class="num" style="font-size:.74rem">${p.mint}</dd>
+     <dt>Amount locked</dt><dd class="num">${p.amt}</dd>
+     <dt>Value</dt><dd class="num">$${p.usd}</dd>
+     <dt>Created</dt><dd>${p.made}</dd>
+     <dt>Unlock</dt><dd>${p.unlock}</dd>
+     <dt>Time remaining</dt><dd>${p.left}</dd>
+     <dt>Financial tier</dt><dd>${p.tier}</dd>
+     ${p.yield?`<dt>Claimable fees</dt><dd class="num" style="color:var(--ok)">$${p.fees}</dd>`:""}
+     ${p.red?`<dt>Redeemed</dt><dd>${p.red}</dd>`:""}
+    </dl>
+    ${p.yield?`<button class="btn" style="margin-top:14px">Collect $${p.fees} in fees</button>`:""}
+   </div></div>
+   <div class="stack">
+    <div class="panel"><header><h2>Rights</h2></header><div class="bd">
+      <dl class="dl">
+        <dt>Transferable</dt><dd style="color:var(--ok)">Yes — always</dd>
+        <dt>Redeemable</dt><dd style="color:${open?"var(--ok)":"var(--warn)"}">${open?"Yes — now":"At unlock"}</dd>
+        <dt>Earns fees</dt><dd>${p.yield?"Yes · CLMM":"No"}</dd>
+      </dl>
+      <div class="note" style="margin-top:12px">Transferring this NFT moves the redemption right with it. The unlock date never resets.</div>
+    </div></div>
+    <div class="panel"><div class="bd"><div class="plate" style="box-shadow:none;border:0"><div class="img" style="border-radius:4px"><canvas data-seed="${p.seed}" data-band="${p.band}"></canvas></div></div>
+      <div class="row" style="margin-top:12px"><button class="btn quiet" data-go="nft">View NFT</button><button class="btn quiet">Transfer</button><button class="btn quiet">List</button></div></div></div>
+   </div>
+  </div>
+ </div>`};
+
+S.nft=()=>{const p=POS.find(x=>x.id===ctx)||POS[0];
+ return `<div class="stack">
+  <div class="cols">
+   <div class="panel"><div class="bd"><div class="img" style="padding:22px;background:var(--rule-2);border-radius:4px"><canvas data-seed="${p.seed}" data-band="${p.band}" style="width:100%;border:1px solid var(--rule);background:var(--card)"></canvas></div></div></div>
+   <div class="stack">
+    <div><span class="lbl">${p.coll}</span><h1 style="font-size:1.7rem;margin-top:4px">${p.coll} #${p.seed}</h1>
+      <div class="row" style="margin-top:10px">${bandEl(p.band)} ${pill(p.state)} <span class="pill soon">${p.tier} tier</span></div></div>
+    <div class="panel"><header><h3>Financial rights</h3><span class="sp lbl">Read from chain</span></header><div class="bd">
+      <dl class="dl"><dt>Backs position</dt><dd class="num">${p.id}</dd><dt>Redeems for</dt><dd class="num">${p.amt} ${p.sym}</dd><dt>Unlock</dt><dd>${p.unlock}</dd></dl>
+      <div class="note" style="margin-top:12px">This artwork is presentation. The rarity band below has <strong>no effect</strong> on the amount, the unlock date, or who can redeem.</div>
+    </div></div>
+    <div class="panel"><header><h3>Traits</h3></header><div class="bd"><div class="tw"><table><tbody>
+      ${[["Background","Vault Teal","18%"],["Base","Creature A","40%"],["Eyes","Gilded","9%"],["Headwear","Gilded Crown","6%"],["Signature","Sunforged","2.1%"],["Frame","Brass","30%"]].map(t=>`<tr><td style="color:var(--ink-3)">${t[0]}</td><td><strong>${t[1]}</strong></td><td class="n" style="text-align:right">${t[2]}</td></tr>`).join("")}
+    </tbody></table></div></div></div>
+    <div class="panel"><header><h3>Provenance</h3></header><div class="bd"><dl class="dl">
+      <dt>Rarity source</dt><dd>ORAO VRF</dd><dt>Applicable odds</dt><dd class="num">Epic 15.00%</dd>
+      <dt>Table version</dt><dd class="num">v1</dd><dt>Draw attempts</dt><dd class="num">0</dd></dl></div></div>
+   </div>
+  </div>
+ </div>`};
+
+S.coll=()=>`<div class="stack">
+  <div><span class="lbl">Catalogue</span><h1 style="font-size:1.8rem;margin-top:4px">Collections</h1></div>
+  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(268px,1fr))">
+  ${COLLS.map(c=>`<div class="plate" data-go="nft" tabindex="0" role="button"><div class="img"><canvas data-seed="${c.seed}" data-band="Epic"></canvas></div>
+    <div class="cap"><div class="t">${c.n}</div><div class="s"><span class="pill ${c.tier==="House"?"red":"soon"}">${c.tier}</span><span class="num">${c.items.toLocaleString()} items</span></div>
+    <div class="s" style="margin-top:6px">Floor <span class="num">${c.floor} SOL</span> · <span class="num">${c.mint}</span></div></div></div>`).join("")}
+  </div>
+  <div class="note">Every collection is keyed by token mint address, never by ticker. Supply grows with the number of locks, so rarity is proportional rather than capped.</div>
+ </div>`;
+
+S.mkt=()=>`<div class="stack">
+  <div class="row"><div><span class="lbl">Secondary</span><h1 style="font-size:1.8rem;margin-top:4px">Marketplace</h1></div>
+   <span style="margin-left:auto" class="seg"><button aria-pressed="true">All</button><button aria-pressed="false">Unlocked</button><button aria-pressed="false">Fee-bearing</button></span></div>
+  <div class="note">Listing here moves the NFT into escrow, so a seller cannot drain the position while it is listed. Settlement re-reads on-chain state before completing.</div>
+  <div class="panel"><div class="tw"><table><thead><tr><th>Position</th><th>Asset</th><th>Status</th><th>Rarity</th><th>Notes</th><th>Price</th><th></th></tr></thead><tbody>
+   ${MKT.map(m=>`<tr><td class="n">${m.id}</td><td><strong>${m.sym}</strong></td><td>${pill(m.state)}</td><td>${bandEl(m.band)}</td><td style="color:var(--ink-3);font-size:.8rem">${m.note}</td><td class="n">${m.px} SOL</td><td><button class="btn" style="padding:5px 12px">Buy</button></td></tr>`).join("")}
+  </tbody></table></div></div>
+  <div class="cols"><div class="panel"><header><h3>OTC escrow</h3></header><div class="bd">
+    <dl class="dl"><dt>Settlement fee</dt><dd class="num">1.5%</dd><dt>Paid by</dt><dd>Buyer</dd><dt>Enforced</dt><dd style="color:var(--ok)">On-chain</dd></dl></div></div>
+   <div class="panel"><header><h3>Before you buy</h3></header><div class="bd"><p style="margin:0;color:var(--ink-2);font-size:.875rem">On external marketplaces a seller may redeem an unlocked position while it is still listed, leaving an emptied NFT. Always verify live status.</p>
+     <button class="btn quiet" style="margin-top:12px">Verify on-chain</button></div></div>
+  </div>
+ </div>`;
+
+S.act=()=>`<div class="stack">
+  <div><span class="lbl">Ledger</span><h1 style="font-size:1.8rem;margin-top:4px">Activity</h1></div>
+  <div class="panel"><div class="tw"><table><thead><tr><th>Time</th><th>Event</th><th>Detail</th><th>Signature</th></tr></thead><tbody>
+  ${ACT.map(a=>`<tr><td class="n">${a.t}</td><td><strong>${a.a}</strong></td><td style="color:var(--ink-3)">${a.d}</td><td class="n" style="font-size:.74rem">5Kd9…${Math.floor(Math.random()*9000+1000)}</td></tr>`).join("")}
+  </tbody></table></div></div>
+ </div>`;
+
+S.prof=()=>`<div class="stack">
+  <div><span class="lbl">Account</span><h1 style="font-size:1.8rem;margin-top:4px">Profile &amp; settings</h1></div>
+  <div class="cols">
+   <div class="panel"><header><h3>Wallet</h3></header><div class="bd"><dl class="dl">
+     <dt>Address</dt><dd class="num" style="font-size:.76rem">7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU</dd>
+     <dt>Connected via</dt><dd>Phantom</dd><dt>Network</dt><dd>Mainnet-beta</dd></dl>
+     <button class="btn quiet" style="margin-top:12px">Disconnect</button></div></div>
+   <div class="panel"><header><h3>Preferences</h3></header><div class="bd">
+     <div class="field"><span class="lbl">Default redemption</span><span class="seg"><button aria-pressed="true">Burn NFT</button><button aria-pressed="false">Keep as collectible</button></span>
+       <span style="font-size:.76rem;color:var(--ink-3)">Burning returns the account rent to you. Keeping marks the NFT permanently as redeemed.</span></div>
+     <div class="field"><span class="lbl">Notify me when</span>
+       <label style="font-size:.875rem"><input type="checkbox" checked> A position unlocks</label>
+       <label style="font-size:.875rem"><input type="checkbox" checked> Fees exceed $100</label>
+       <label style="font-size:.875rem"><input type="checkbox"> Someone bids on my listing</label></div>
+   </div></div>
+  </div>
+ </div>`;
+
+/* ---------- state overlays ---------- */
+function loadingView(){return `<div class="stack">
+ <div class="sk" style="width:180px;height:26px"></div>
+ <div class="kpis">${[1,2,3,4].map(()=>`<div class="kpi"><div class="sk" style="width:70%"></div><div class="sk" style="width:48%;height:26px;margin-top:10px"></div></div>`).join("")}</div>
+ <div class="panel"><div class="bd stack">${[1,2,3,4,5].map(()=>`<div class="sk"></div>`).join("")}</div></div></div>`}
+function emptyView(){return `<div class="panel"><div class="empty"><h3>No positions yet</h3>
+ <p style="max-width:42ch;margin:0 auto 18px">When you lock tokens, the position and its NFT appear here. Nothing is custodied until you sign.</p>
+ <button class="btn" data-go="lock">Create your first lock</button></div></div>`}
+function errorView(){return `<div class="stack">
+ <div class="err"><span>⚠</span><div><strong>Could not reach Solana</strong><div style="font-size:.84rem;margin-top:4px">Both RPC providers timed out. Your positions are safe — this only affects what we can display. Retrying in 5s.</div>
+ <button class="btn quiet" style="margin-top:10px">Retry now</button></div></div>
+ <div class="panel"><div class="bd" style="color:var(--ink-3);font-size:.86rem">Last verified state · slot 312,883,004 · 2 minutes ago</div></div></div>`}
+function pendingView(){return `<div class="stack">
+ <div class="panel" style="border-color:var(--accent)"><div class="bd row">
+  <span class="spin"></span><div style="flex:1"><h3>Confirming your lock</h3>
+  <div style="font-size:.84rem;color:var(--ink-2);margin-top:4px">Signed · awaiting finalization. Do not close this tab.</div></div>
+  <span class="num" style="font-size:.78rem;color:var(--ink-3)">5Kd9…84f2</span></div>
+  <div style="height:3px;background:var(--rule-2)"><div style="width:62%;height:100%;background:var(--accent)"></div></div></div>
+ <div class="panel"><div class="bd"><div class="steps" style="margin:0;border:0">
+  <div class="on">✓ Signed</div><div class="on">✓ Submitted</div><div class="on">Confirming…</div><div>Minting NFT</div><div>Done</div></div></div></div>
+ ${S.dash()}</div>`}
+
+/* ---------- router ---------- */
+function render(){
+  $("#nav").innerHTML=NAV.map(([k,l])=>`<button data-go="${k}" ${screen===k?'aria-current="page"':""}>${l}</button>`).join("");
+  $("#crumb").textContent="Phew Run / "+(NAV.find(n=>n[0]===screen)?.[1]||"Position");
+  const v=$("#view");
+  if(st==="loading")v.innerHTML=loadingView();
+  else if(st==="empty")v.innerHTML=emptyView();
+  else if(st==="error")v.innerHTML=errorView();
+  else if(st==="pending")v.innerHTML=pendingView();
+  else v.innerHTML=(S[screen]||S.dash)();
+  plates();
+}
+document.addEventListener("click",e=>{
+  const g=e.target.closest("[data-go]");if(g){screen=g.dataset.go;if(screen!=="nft")ctx=null;st="ready";syncSeg();render();window.scrollTo(0,0);return}
+  const p=e.target.closest("[data-pos]");if(p){ctx=p.dataset.pos;screen="pos";st="ready";syncSeg();render();window.scrollTo(0,0);return}
+  const s=e.target.closest("#seg-state button");if(s){st=s.dataset.s;syncSeg();render();return}
+  if(e.target.closest("#btn-connect")){openModal();return}
+  if(e.target.closest("#do-lock")||e.target.closest("#do-redeem")){st="pending";syncSeg();render();return}
+  if(e.target.closest("[data-close]"))$("#modal").innerHTML="";
+});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset?.pos){e.target.click()}});
+function syncSeg(){document.querySelectorAll("#seg-state button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===st))}
+function openModal(){$("#modal").innerHTML=`<div class="modal" data-close><div class="box" onclick="event.stopPropagation()">
+  <div style="padding:18px"><h2>Connect a wallet</h2><p style="font-size:.84rem;color:var(--ink-3);margin:6px 0 0">Phew Run never asks for a seed phrase and cannot move funds without your signature.</p></div>
+  <div class="wlist">${[["PH","Phantom","Detected"],["SF","Solflare",""],["BP","Backpack",""],["LG","Ledger","Hardware"]].map(w=>`<button data-close><span class="wi">${w[0]}</span><span style="flex:1">${w[1]}</span><span class="lbl">${w[2]}</span></button>`).join("")}</div>
+  <div style="padding:13px 18px;border-top:1px solid var(--rule-2);font-size:.74rem;color:var(--ink-3)">Prototype — no wallet will actually connect.</div></div></div>`}
+$("#t-mob").onclick=e=>{document.body.classList.toggle("mob");e.target.setAttribute("aria-pressed",document.body.classList.contains("mob"))};
+$("#t-state").onclick=e=>{const b=$("#statebar");b.hidden=!b.hidden;e.target.setAttribute("aria-pressed",!b.hidden)};
+$("#t-theme").onclick=()=>{const r=document.documentElement;const cur=r.dataset.theme||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");r.dataset.theme=cur==="dark"?"light":"dark";render()};
+render();
+</script>

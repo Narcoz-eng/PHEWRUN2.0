@@ -1,0 +1,59 @@
+# ─── secrets & signing material ────────────────────────────────────────────
+# Program keypairs are PRIVATE KEYS that control the program ID and, for an
+# upgradeable program, the upgrade authority. They must never be committed.
+# Back them up out-of-band (secret manager / hardware), not in VCS.
+**/*-keypair.json
+**/id.json
+**/*.pem
+**/*.key
+.env
+.env.*
+!.env.example
+**/secrets/
+**/*secret*.json
+**/*credential*
+
+# ─── build output ──────────────────────────────────────────────────────────
+target/
+**/target/
+node_modules/
+dist/
+build/
+*.so
+*.rlib
+*.pdb
+
+# ─── local runtime state ───────────────────────────────────────────────────
+.tmp/
+.tmp-*
+test-ledger/
+**/ledger/
+*.log
+.anchor/
+
+# ─── generated assets ──────────────────────────────────────────────────────
+# Reproducible from the committed trait config + generator; see
+# poc/poc-05-pfp-rarity/README.md. Committing thousands of PNGs would bloat
+# history for output anyone can regenerate.
+poc/poc-05-pfp-rarity/out/
+__pycache__/
+*.pyc
+
+# ─── third-party binaries ──────────────────────────────────────────────────
+# The mainnet mpl_core.so (848 KB) is NOT committed. CI re-dumps it and
+# verifies the SHA-256 recorded in docs/security/remaining-risks.md, which is
+# stronger provenance than a blob in our history.
+.tmp/mpl_core.so
+
+# ─── editor / OS ───────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+.vscode/*
+!.vscode/extensions.json
+
+# ─── explicitly KEPT (documented so nobody "cleans" them away) ─────────────
+# !Cargo.lock                  root lockfile — pinned build inputs
+# !tests/integration/Cargo.lock  separate lockfile proving workspace isolation
+# !backend/package-lock.json   pinned JS deps

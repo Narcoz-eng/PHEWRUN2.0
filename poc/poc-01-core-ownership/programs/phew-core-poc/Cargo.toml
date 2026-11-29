@@ -1,0 +1,21 @@
+[package]
+name = "phew-core-poc"
+version = "0.1.0"
+edition = "2021"
+description = "Phew Run PoC-1: Metaplex Core ownership verification from Anchor"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "phew_core_poc"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build"]
+
+[dependencies]
+anchor-lang = "0.31.2"
+mpl-core = { version = "0.12.1", default-features = false, features = ["anchor"] }

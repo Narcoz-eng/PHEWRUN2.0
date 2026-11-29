@@ -1,0 +1,1485 @@
+<title>Phew Run</title>
+<style>
+:root{
+ --bg:#0B0E13; --s1:#11151C; --s2:#161B23; --s3:#1D232D; --s4:#252C38;
+ --line:#1E242E; --line2:#272E3A;
+ --fg:#F2F5F9; --fg2:#9AA5B5; --fg3:#68717F;
+ --blue:#2F7BFF; --blue2:#1F66E0;
+ --green:#1FD28B; --red:#FF5668; --amber:#FFB224; --violet:#9B6BFF;
+ --r:7px; --rp:999px;
+ --ui:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+ --mono:"Cascadia Mono",ui-monospace,Consolas,monospace;
+}
+:root[data-theme="light"]{
+ --bg:#FFFFFF; --s1:#F7F8FA; --s2:#F1F3F6; --s3:#E8EBF0; --s4:#DDE2E9;
+ --line:#E4E7EC; --line2:#D8DDE4;
+ --fg:#0B0E13; --fg2:#5A6675; --fg3:#8B94A1;
+ --blue:#1565E8; --green:#00935C; --red:#D62B41; --amber:#9A6B00; --violet:#6D3FD4;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+ --bg:#FFFFFF; --s1:#F7F8FA; --s2:#F1F3F6; --s3:#E8EBF0; --s4:#DDE2E9;
+ --line:#E4E7EC; --line2:#D8DDE4;
+ --fg:#0B0E13; --fg2:#5A6675; --fg3:#8B94A1;
+ --blue:#1565E8; --green:#00935C; --red:#D62B41; --amber:#9A6B00; --violet:#6D3FD4;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0}
+h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.015em}
+h1{font-size:1.45rem}h2{font-size:1.05rem}h3{font-size:.86rem}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.sol::after{content:"◎";margin-left:3px;opacity:.6;font-size:.9em}
+:focus-visible{outline:2px solid var(--blue);outline-offset:1px;border-radius:4px}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:var(--s4);border-radius:4px}
+::-webkit-scrollbar-track{background:transparent}
+.mut{color:var(--fg2)}.dim{color:var(--fg3)}
+.up{color:var(--green)}.dn{color:var(--red)}
+
+/* ───── prototype strip ───── */
+.proto{height:26px;display:flex;align-items:center;gap:12px;padding:0 12px;background:#000;color:#6B7483;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;flex:none}
+.proto b{color:var(--amber)}
+.proto .sp{margin-left:auto;display:flex;gap:5px}
+.proto button{border:1px solid #232A35;padding:1px 7px;border-radius:4px;font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:#6B7483}
+.proto button[aria-pressed="true"]{background:var(--blue);border-color:var(--blue);color:#fff}
+
+/* ───── top bar ───── */
+.top{height:54px;flex:none;display:flex;align-items:center;gap:14px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--bg)}
+.logo{width:30px;height:30px;border-radius:8px;background:var(--blue);display:grid;place-items:center;flex:none}
+.logo svg{display:block}
+.search{display:flex;align-items:center;gap:9px;background:var(--s2);border:1px solid transparent;border-radius:var(--rp);padding:0 14px;height:34px;width:300px;color:var(--fg3);flex:none;transition:border-color .15s,background .15s}
+.search:hover,.search:focus-within{border-color:var(--line2);background:var(--s3)}
+.search input{background:none;border:0;outline:0;color:var(--fg);font:inherit;width:100%}
+.search input::placeholder{color:var(--fg3)}
+.tnav{display:flex;gap:4px}
+.tnav button{padding:6px 11px;border-radius:7px;color:var(--fg2);font-weight:550;font-size:13.5px}
+.tnav button:hover{color:var(--fg);background:var(--s2)}
+.tnav button[aria-current="page"]{color:var(--fg)}
+.top .sp{margin-left:auto;display:flex;align-items:center;gap:10px}
+.stat{display:flex;align-items:center;gap:7px;font-size:13px;white-space:nowrap}
+.pill{height:34px;display:inline-flex;align-items:center;gap:8px;border-radius:var(--rp);padding:0 14px;font-weight:600;font-size:13px}
+.pill.b{background:var(--blue);color:#fff}
+.pill.b:hover{background:var(--blue2)}
+.pill.g{background:var(--s2);color:var(--fg)}
+.pill.g:hover{background:var(--s3)}
+.ava{width:19px;height:19px;border-radius:50%;flex:none}
+.ibtn{width:34px;height:34px;border-radius:9px;background:var(--s2);display:grid;place-items:center;color:var(--fg2);flex:none}
+.ibtn:hover{background:var(--s3);color:var(--fg)}
+
+/* ───── app frame ───── */
+.app{flex:1;display:flex;min-height:0}
+.rail{width:218px;flex:none;border-right:1px solid var(--line);overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:14px}
+.rail.hide{display:none}
+.main{flex:1;min-width:0;overflow-y:auto;display:flex;flex-direction:column}
+.side{width:296px;flex:none;border-left:1px solid var(--line);display:flex;flex-direction:column;background:var(--bg)}
+.side.hide{display:none}
+
+/* ───── toolbar inside main ───── */
+.bar{height:48px;flex:none;display:flex;align-items:center;gap:9px;padding:0 14px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+.bar .sp{margin-left:auto;display:flex;align-items:center;gap:9px}
+.ctl{height:30px;display:inline-flex;align-items:center;gap:7px;background:var(--s2);border-radius:7px;padding:0 10px;font-size:12.5px;color:var(--fg2);white-space:nowrap}
+.ctl:hover{background:var(--s3);color:var(--fg)}
+.ctl[aria-pressed="true"]{background:var(--s4);color:var(--fg)}
+.seg{display:inline-flex;background:var(--s2);border-radius:7px;padding:2px}
+.seg button{padding:4px 11px;border-radius:5px;font-size:12.5px;color:var(--fg2);font-weight:550}
+.seg button[aria-pressed="true"]{background:var(--s4);color:var(--fg)}
+.pad{padding:14px}
+
+/* ───── the grid — artwork is the content ───── */
+.grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));padding:14px}
+.card{border-radius:var(--r);overflow:hidden;background:var(--s1);cursor:pointer;position:relative;border:2px solid transparent;transition:border-color .12s,transform .12s}
+.card:hover{transform:translateY(-2px)}
+.card:hover .art::after{opacity:1}
+.card.sel{border-color:var(--blue)}
+.art{position:relative;aspect-ratio:1;display:block;background:var(--s2)}
+.art canvas{width:100%;height:100%;display:block}
+.art::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,.28),transparent 42%);opacity:.75;transition:opacity .12s;pointer-events:none}
+.ovl{position:absolute;left:7px;right:7px;bottom:7px;display:flex;gap:5px;z-index:2;pointer-events:none}
+.tagv{display:inline-flex;align-items:center;gap:4px;background:rgba(8,10,14,.78);backdrop-filter:blur(6px);color:#E8EDF5;font-size:10.5px;font-weight:600;padding:2.5px 6px;border-radius:5px;line-height:1.25;white-space:nowrap}
+.tagv.r{margin-left:auto}
+.tagv i{width:7px;height:7px;border-radius:2px;display:block;flex:none}
+/* select toggle — separate hit target so clicking the card opens the NFT */
+.chk{position:absolute;top:7px;left:7px;width:22px;height:22px;border-radius:50%;
+ background:rgba(8,10,14,.7);backdrop-filter:blur(6px);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.4);
+ display:grid;place-items:center;z-index:4;opacity:0;transition:opacity .12s,background .12s;cursor:pointer}
+.chk svg{opacity:0}
+.card:hover .chk,.card:focus-within .chk{opacity:1}
+.card.sel .chk{opacity:1;background:var(--blue);box-shadow:none}
+.card.sel .chk svg{opacity:1}
+
+/* token identity, top-right of the artwork */
+.tokchip{position:absolute;top:7px;right:7px;z-index:3;display:inline-flex;align-items:center;gap:4px;
+ background:rgba(8,10,14,.76);backdrop-filter:blur(6px);padding:2px 7px 2px 2px;border-radius:999px;
+ font-size:10px;font-weight:700;letter-spacing:.01em;pointer-events:none}
+.tokchip img{width:14px;height:14px;border-radius:50%;display:block}
+
+.inf{padding:8px 10px 10px}
+/* collection identity line */
+.idn{display:flex;align-items:center;gap:5px;margin-bottom:4px;min-width:0}
+.idn img{width:15px;height:15px;border-radius:4px;display:block;flex:none}
+.idn .cn{font-size:10.5px;color:var(--fg3);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.idn .vtick{width:11px;height:11px;flex:none}
+.inf .t{font-size:12.5px;color:var(--fg);font-weight:650}
+.inf .p{font-size:14.5px;font-weight:650;margin-top:2px;display:flex;align-items:baseline;gap:5px}
+.inf .p small{font-size:11px;font-weight:500;color:var(--fg3)}
+
+/* ───── side panel ───── */
+.side header{height:48px;flex:none;display:flex;align-items:center;gap:9px;padding:0 14px;border-bottom:1px solid var(--line)}
+.side header h2{font-size:15px}
+.cnt{background:var(--s3);color:var(--fg2);font-size:11.5px;font-weight:600;padding:1.5px 7px;border-radius:var(--rp)}
+.side header .lk{margin-left:auto;color:var(--fg2);font-size:12.5px}
+.side header .lk:hover{color:var(--fg)}
+.tabs{display:flex;flex:none;border-bottom:1px solid var(--line);padding:0 14px;gap:18px}
+.tabs button{padding:9px 0;font-size:13px;color:var(--fg3);font-weight:600;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-pressed="true"]{color:var(--fg);border-bottom-color:var(--fg)}
+.sbody{flex:1;overflow-y:auto;padding:10px 14px}
+.sfoot{flex:none;border-top:1px solid var(--line);padding:14px}
+.li{display:flex;align-items:center;gap:10px;padding:7px 0}
+.li canvas{width:38px;height:38px;border-radius:6px;flex:none;display:block}
+.li .w{flex:1;min-width:0}
+.li .n{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.li .c{font-size:11.5px;color:var(--fg3)}
+.li .pr{text-align:right;white-space:nowrap}
+.li .pr b{font-size:12.5px;font-weight:650}
+.li .pr small{display:block;font-size:11px;color:var(--fg3)}
+.li .x{width:22px;height:22px;border-radius:5px;color:var(--fg3);display:grid;place-items:center;flex:none}
+.li .x:hover{background:var(--s3);color:var(--fg)}
+.btn{width:100%;height:42px;border-radius:9px;background:var(--blue);color:#fff;font-weight:650;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{background:var(--blue2)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.gh{background:var(--s2);color:var(--fg)}
+.btn.gh:hover{background:var(--s3)}
+.btn.gr{background:var(--green);color:#042016}
+.btn.sm{height:32px;font-size:12.5px;border-radius:7px;width:auto;padding:0 14px}
+
+/* ───── rail filters ───── */
+.grp{display:flex;flex-direction:column;gap:3px}
+.grp .h{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--fg3);padding:4px 8px}
+.grp button{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:6px;color:var(--fg2);font-size:13px;text-align:left;width:100%}
+.grp button:hover{background:var(--s2);color:var(--fg)}
+.grp button[aria-pressed="true"]{background:var(--s3);color:var(--fg);font-weight:600}
+.grp button .n{margin-left:auto;font-size:11.5px;color:var(--fg3)}
+.sw{width:9px;height:9px;border-radius:3px;flex:none}
+.rng{display:flex;gap:6px}
+.rng input{flex:1;min-width:0;background:var(--s2);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:var(--fg);font:inherit;font-size:12.5px;outline:0}
+.rng input:focus{border-color:var(--blue)}
+
+/* ───── rows / tables ───── */
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3);padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--bg);z-index:2}
+th.r,td.r{text-align:right}
+td{padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--s1)}
+.cel{display:flex;align-items:center;gap:9px}
+.cel canvas{width:30px;height:30px;border-radius:6px;flex:none;display:block}
+
+/* ───── chips ───── */
+.st{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:650;padding:2.5px 8px;border-radius:5px;white-space:nowrap}
+.st i{width:6px;height:6px;border-radius:50%;flex:none}
+.st.lk{background:color-mix(in srgb,var(--amber) 16%,transparent);color:var(--amber)}
+.st.un{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
+.st.rd{background:var(--s3);color:var(--fg3)}
+.st.bl{background:color-mix(in srgb,var(--blue) 18%,transparent);color:var(--blue)}
+.rr{font-size:11px;font-weight:650;padding:2.5px 7px;border-radius:5px;white-space:nowrap;display:inline-block}
+.k1{background:#434B59;color:#D3D9E2}.k2{background:#15467F;color:#A8CCF5}
+.k3{background:#422A6B;color:#CFB6F7}.k4{background:#5C4210;color:#F6D590}.k5{background:#5E1537;color:#FBB4D1}
+:root[data-theme="light"] .k1{background:#E3E7EC;color:#3C434E}
+:root[data-theme="light"] .k2{background:#D9E8FB;color:#14477F}
+:root[data-theme="light"] .k3{background:#EADEFB;color:#43206F}
+:root[data-theme="light"] .k4{background:#FAEBC8;color:#6B4C08}
+:root[data-theme="light"] .k5{background:#FBDCE8;color:#7A1340}
+
+/* ───── misc blocks ───── */
+.kv{display:grid;grid-template-columns:auto 1fr;gap:0}
+.kv dt{padding:7px 0;font-size:12.5px;color:var(--fg2);border-bottom:1px solid var(--line);padding-right:16px;white-space:nowrap}
+.kv dd{padding:7px 0;margin:0;text-align:right;font-size:12.5px;font-weight:550;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.kv.tight dt,.kv.tight dd{padding:5px 0;border:0}
+.panel{background:var(--s1);border-radius:10px;border:1px solid var(--line)}
+.panel>.ph{padding:11px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.panel>.ph .sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+.panel>.pb{padding:14px}
+.msg{border-radius:8px;padding:10px 12px;font-size:12.5px;display:flex;gap:9px;align-items:flex-start}
+.msg.i{background:color-mix(in srgb,var(--blue) 10%,transparent);color:var(--fg2);border-left:2px solid var(--blue)}
+.msg.w{background:color-mix(in srgb,var(--amber) 10%,transparent);color:var(--fg2);border-left:2px solid var(--amber)}
+.msg.g{background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--fg2);border-left:2px solid var(--green)}
+.msg.e{background:color-mix(in srgb,var(--red) 10%,transparent);color:var(--fg2);border-left:2px solid var(--red)}
+.msg b{color:var(--fg)}
+.stats{display:flex;gap:26px;flex-wrap:wrap}
+.stats div .l{font-size:11px;color:var(--fg3);font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.stats div .v{font-size:16px;font-weight:650;margin-top:1px;font-variant-numeric:tabular-nums}
+.banner{height:140px;position:relative;overflow:hidden;background:var(--s2)}
+.banner canvas{width:100%;height:100%;display:block;filter:blur(1px)}
+.banner::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,var(--bg),transparent 75%)}
+.chead{padding:0 14px 14px;margin-top:-42px;position:relative;z-index:2;display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap}
+.chead canvas{width:84px;height:84px;border-radius:12px;border:3px solid var(--bg);display:block;flex:none}
+.inp{width:100%;background:var(--s2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;color:var(--fg);font:inherit;outline:0}
+.inp:focus{border-color:var(--blue)}
+.fld{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.fld .lb{font-size:11.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--fg3)}
+.pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:7px}
+.pick button{background:var(--s2);border:1px solid transparent;border-radius:8px;padding:9px 6px;text-align:center;font-size:12.5px;font-weight:600;color:var(--fg2)}
+.pick button:hover{background:var(--s3)}
+.pick button[aria-pressed="true"]{background:color-mix(in srgb,var(--blue) 16%,transparent);border-color:var(--blue);color:var(--fg)}
+.pick button small{display:block;font-size:10.5px;font-weight:500;color:var(--fg3);margin-top:1px}
+.tok{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:9px;background:var(--s2);cursor:pointer;border:1px solid transparent}
+.tok:hover{background:var(--s3)}
+.tok[aria-pressed="true"]{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,transparent)}
+.tok canvas{width:30px;height:30px;border-radius:50%;flex:none;display:block}
+.tok .w{flex:1;min-width:0}
+.tok .n{font-weight:650;font-size:13px}
+.tok .m{font-size:11px;color:var(--fg3);font-family:var(--mono)}
+.sk{background:var(--s2);border-radius:6px;animation:pl 1.3s ease-in-out infinite alternate}
+@keyframes pl{to{opacity:.45}}
+.empty{display:grid;place-items:center;padding:70px 20px;text-align:center;color:var(--fg3)}
+.spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;animation:sp .6s linear infinite;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.toast{position:fixed;right:16px;bottom:16px;z-index:90;display:flex;flex-direction:column;gap:8px}
+.tst{background:var(--s2);border:1px solid var(--line2);border-left:3px solid var(--green);border-radius:9px;padding:11px 14px;min-width:252px;font-size:12.5px;box-shadow:0 12px 32px rgba(0,0,0,.4);animation:tin .22s ease-out}
+.tst.p{border-left-color:var(--amber)}.tst.e{border-left-color:var(--red)}
+@keyframes tin{from{opacity:0;transform:translateX(14px)}}
+.ovm{position:fixed;inset:0;background:rgba(4,6,10,.7);backdrop-filter:blur(3px);display:grid;place-items:center;z-index:100;padding:20px}
+.ovm .bx{background:var(--s1);border:1px solid var(--line2);border-radius:14px;width:min(400px,100%);overflow:hidden}
+.wrow{display:flex;align-items:center;gap:11px;padding:12px 16px;border-top:1px solid var(--line);width:100%;text-align:left}
+.wrow:hover{background:var(--s2)}
+.wi{width:30px;height:30px;border-radius:8px;background:var(--s3);display:grid;place-items:center;font-size:11px;font-weight:700;flex:none}
+.bsheet{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ───── homepage: rails, featured, sections ───── */
+.home{padding:12px 14px 70px;display:flex;flex-direction:column;gap:22px}
+.sec{display:flex;flex-direction:column;gap:10px}
+.sech{display:flex;align-items:center;gap:12px;min-height:28px}
+.sech h2{font-size:15px;font-weight:650}
+.sech .tabs2{display:flex;gap:16px;align-items:center}
+.sech .tabs2 button{font-size:14px;font-weight:600;color:var(--fg3);padding:3px 0;border-bottom:2px solid transparent}
+.sech .tabs2 button[aria-pressed="true"]{color:var(--fg);border-bottom-color:var(--blue)}
+.sech .sp{margin-left:auto;display:flex;align-items:center;gap:8px}
+.seeall{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;color:var(--fg2)}
+.seeall:hover{color:var(--fg)}
+
+/* NOTE: named .hrail, not .rail — `.rail` is already the left filter sidebar
+   (line ~72) and inherits width:218px + flex-direction:column from it. */
+.hrail{display:flex;flex-direction:row;gap:10px;overflow-x:auto;overflow-y:hidden;
+ scroll-snap-type:x proximity;padding-bottom:6px;width:100%;scrollbar-width:thin}
+.hrail::-webkit-scrollbar{height:6px}
+.hrail::-webkit-scrollbar-thumb{background:var(--s4);border-radius:3px}
+.hrail>*{flex:0 0 auto;scroll-snap-align:start}
+
+/* featured product cards */
+.feat{width:224px;border-radius:10px;overflow:hidden;position:relative;cursor:pointer;background:var(--s1);
+ transition:transform .14s,box-shadow .14s}
+.feat:hover{transform:translateY(-3px);box-shadow:0 14px 34px -14px rgba(0,0,0,.65)}
+.feat .fx{aspect-ratio:4/5;position:relative;display:block}
+.feat canvas{width:100%;height:100%;display:block}
+.feat .shade{position:absolute;inset:0;background:linear-gradient(to top,rgba(5,7,11,.92) 0%,rgba(5,7,11,.45) 34%,transparent 62%)}
+.feat .tag{position:absolute;top:9px;left:9px;display:inline-flex;align-items:center;gap:5px;background:rgba(10,13,18,.72);
+ backdrop-filter:blur(8px);font-size:10.5px;font-weight:650;padding:3px 8px;border-radius:5px;z-index:2}
+.feat .dots{position:absolute;top:9px;right:9px;width:22px;height:22px;border-radius:6px;background:rgba(10,13,18,.72);
+ backdrop-filter:blur(8px);display:grid;place-items:center;z-index:2;color:var(--fg2)}
+.feat .cap{position:absolute;left:0;right:0;bottom:0;padding:11px 12px;z-index:2}
+.feat .cap h3{font-size:15px;font-weight:700;letter-spacing:-.015em}
+.feat .cap p{margin:3px 0 0;font-size:11.5px;color:#AFB8C6;line-height:1.35}
+.feat .cta{margin-top:9px;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;
+ color:#fff;background:var(--blue);padding:5px 10px;border-radius:6px}
+.feat.alt .cta{background:rgba(255,255,255,.14);backdrop-filter:blur(6px)}
+
+/* live activity cards */
+.liv{width:172px;border-radius:9px;overflow:hidden;background:var(--s1);cursor:pointer;position:relative;
+ border:1px solid var(--line);transition:border-color .14s,transform .14s}
+.liv:hover{transform:translateY(-2px);border-color:var(--line2)}
+.liv .who{position:absolute;top:7px;left:7px;z-index:2;display:inline-flex;align-items:center;gap:5px;
+ background:rgba(10,13,18,.76);backdrop-filter:blur(8px);padding:2.5px 7px 2.5px 3px;border-radius:999px;font-size:10.5px;font-weight:600}
+.liv .who i{width:14px;height:14px;border-radius:50%;display:block;flex:none}
+.liv .art2{aspect-ratio:1;position:relative;background:var(--s2)}
+.liv .art2 canvas{width:100%;height:100%;display:block}
+.liv .kind{position:absolute;bottom:7px;left:7px;z-index:2;font-size:10px;font-weight:700;letter-spacing:.06em;
+ text-transform:uppercase;padding:2.5px 6px;border-radius:4px;backdrop-filter:blur(8px)}
+.liv .bd2{padding:8px 10px 10px}
+.liv .bd2 .t{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.liv .bd2 .r{display:flex;align-items:baseline;gap:6px;margin-top:5px}
+.liv .bd2 .r .l{font-size:10.5px;color:var(--fg3)}
+.liv .bd2 .r .v{font-size:12.5px;font-weight:650;margin-left:auto}
+.liv .ago{font-size:10.5px;color:var(--fg3);margin-top:3px}
+
+/* trending collection card */
+.trc{width:196px;border-radius:10px;overflow:hidden;background:var(--s1);border:1px solid var(--line);cursor:pointer;
+ transition:transform .14s,border-color .14s}
+.trc:hover{transform:translateY(-3px);border-color:var(--line2)}
+.trc .bnr{height:78px;position:relative;overflow:hidden}
+.trc .bnr canvas{width:100%;height:100%;display:block;transform:scale(1.6);filter:blur(0.5px)}
+.trc .av2{width:44px;height:44px;border-radius:10px;border:3px solid var(--s1);display:block;margin:-24px 0 0 11px;position:relative;z-index:2}
+.trc .bd3{padding:7px 11px 11px}
+.trc .nm{display:flex;align-items:center;gap:5px;font-size:13px;font-weight:650}
+.trc .ver{width:13px;height:13px;flex:none}
+.trc .st2{display:flex;gap:14px;margin-top:8px}
+.trc .st2 div .l{font-size:10px;color:var(--fg3);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.trc .st2 div .v{font-size:12.5px;font-weight:650;margin-top:1px}
+
+/* market table shell */
+.mtbl{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--s1)}
+.mtbl table{font-size:12.5px}
+.mtbl th{background:var(--s1);padding:10px 12px}
+.mtbl td{padding:10px 12px;border-bottom:1px solid var(--line)}
+.mtbl tbody tr:last-child td{border-bottom:0}
+.mtbl th.sortable{cursor:pointer;user-select:none}
+.mtbl th.sortable:hover{color:var(--fg)}
+.mtbl th .ar{opacity:.4;margin-left:3px}
+.mtbl th[aria-sort] .ar{opacity:1;color:var(--blue)}
+.rankn{color:var(--fg3);font-variant-numeric:tabular-nums;width:22px;display:inline-block}
+.sub{font-size:10.5px;color:var(--fg3);margin-top:1px}
+
+/* status bar */
+.statusbar{position:fixed;left:0;right:0;bottom:0;height:28px;display:flex;align-items:center;gap:16px;
+ padding:0 14px;background:var(--s1);border-top:1px solid var(--line);font-size:11.5px;color:var(--fg3);z-index:40}
+.statusbar b{color:var(--fg2);font-weight:600}
+.statusbar .sp{margin-left:auto;display:flex;align-items:center;gap:14px}
+.statusbar .demo{display:inline-flex;align-items:center;gap:5px;color:var(--amber)}
+.statusbar .demo i{width:6px;height:6px;border-radius:50%;background:var(--amber);display:block}
+/* keep the fixed status bar from covering the last row of content */
+.main{padding-bottom:28px}
+body.mob .statusbar{max-width:400px;left:50%;transform:translateX(-50%)}
+
+/* ───── responsive ───── */
+.mtoggle{display:none}
+body.mob .app{max-width:400px;margin:0 auto;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+body.mob .top{max-width:400px;margin:0 auto}
+body.mob .rail,body.mob .side{display:none}
+body.mob .grid{grid-template-columns:1fr 1fr}
+body.mob .search{width:100%}
+body.mob .tnav,body.mob .stat{display:none}
+body.mob .bsheet{display:flex}
+/* .rail here is the left FILTER sidebar only — the homepage scroller is .hrail
+   and must survive every breakpoint. */
+@media (max-width:1180px){.rail{display:none}}
+body.mob .home{padding:10px 12px 76px}
+body.mob .feat{width:176px}
+body.mob .liv{width:146px}
+body.mob .trc{width:168px}
+body.mob .sech h2{font-size:14px}
+@media (max-width:900px){
+ .home{padding:10px 12px 76px}
+ .feat{width:176px}
+ .liv{width:146px}
+ .trc{width:168px}
+ .sech{flex-wrap:wrap}
+ .sech .tabs2{gap:12px;overflow-x:auto;scrollbar-width:none}
+ .sech .tabs2::-webkit-scrollbar{display:none}
+ .sech .tabs2 button{font-size:13px;white-space:nowrap}
+ .statusbar{gap:10px;font-size:10.5px;overflow-x:auto;white-space:nowrap}
+ .statusbar .sp{gap:10px}
+ .side{display:none}
+ .tnav,.stat{display:none}
+ .search{width:100%}
+ .grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;padding:10px}
+ .bsheet{display:flex}
+}
+.bsheet{position:fixed;left:0;right:0;bottom:0;z-index:60;background:var(--s1);border-top:1px solid var(--line2);padding:10px 14px;align-items:center;gap:12px;box-shadow:0 -8px 28px rgba(0,0,0,.4)}
+body.mob .bsheet{position:sticky;max-width:400px;margin:0 auto}
+</style>
+
+<div class="proto">
+ <span><b>Prototype</b> · sample data, no wallet, no chain</span>
+ <span class="sp">
+  <button id="tM" aria-pressed="false">Mobile</button>
+  <button id="tS" aria-pressed="false">States</button>
+  <button id="tT">Theme</button>
+ </span>
+</div>
+<div id="sbar" hidden style="height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line);background:var(--s1);flex:none">
+ <span style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg3)">State</span>
+ <span class="seg" id="segS">
+  <button data-s="ready" aria-pressed="true">Ready</button><button data-s="loading">Loading</button>
+  <button data-s="empty">Empty</button><button data-s="error">Error</button><button data-s="pending">Pending</button></span>
+</div>
+
+<div class="top">
+ <button class="logo" id="brand" title="Phew Run — home"><svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M6 10V7a6 6 0 0 1 12 0v3" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><rect x="4" y="10" width="16" height="11" rx="2.5" fill="#fff"/></svg></button>
+ <label class="search">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.2-3.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  <input placeholder="Search positions, collections, mints" id="q">
+ </label>
+ <nav class="tnav" id="tnav"></nav>
+ <span class="sp">
+  <span class="stat"><span class="mono">+14.89</span><span class="sol"></span><span class="up mono">+14.56%</span><span class="dim">/ 24H</span></span>
+  <button class="pill b" data-go="portfolio">My Positions</button>
+  <button class="pill g" id="wbtn"><span class="ava" id="wava"></span><span class="mono">72hd…92nF</span>
+   <svg width="11" height="11" viewBox="0 0 24 24" fill="none"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
+  <button class="ibtn" title="Activity" data-go="activity"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+  <button class="ibtn" title="Settings" data-go="profile"><svg width="15" height="15" viewBox="0 0 24 24" fill="none"><rect x="3" y="6" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="2"/><path d="M3 10h18" stroke="currentColor" stroke-width="2"/></svg></button>
+ </span>
+</div>
+
+<div class="app">
+ <aside class="rail hide" id="rail"></aside>
+ <section class="main" id="main"></section>
+ <aside class="side hide" id="side"></aside>
+</div>
+<div class="bsheet" id="bsheet" hidden></div>
+<div class="statusbar">
+ <span>SOL <b>$139.04</b></span>
+ <span>TPS <b>2,418</b></span>
+ <span>Slot <b class="mono">312,884,019</b></span>
+ <span class="sp">
+  <span class="demo"><i></i>Demo data — not live chain state</span>
+  <span>Priority fee <b>0.00012 ◎</b></span>
+ </span>
+</div>
+<div class="toast" id="toast"></div>
+<div id="ov"></div>
+
+<script>
+/* ════════ data ════════ */
+const COLLS=[
+ {id:"vault-apes",n:"Vault Apes",sym:"BONK",mint:"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",supply:1284,listed:84,floor:1.92,vol:412,chg:18.4,owners:742,style:0,hue:28,desc:"The original Phew Run collection. Each Ape is the bearer credential for a locked BONK position."},
+ {id:"drifters",n:"Phew Drifters",sym:"JUP",mint:"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",supply:842,listed:41,floor:2.64,vol:188,chg:6.1,owners:503,style:1,hue:210,desc:"Drifters back Jupiter positions. Cooler palette, visor-forward trait set."},
+ {id:"genesis",n:"Genesis Cores",sym:"MULTI",mint:"— house collection —",supply:9420,listed:502,floor:0.71,vol:960,chg:-2.3,owners:4188,style:2,hue:265,desc:"The house collection. Any token without a dedicated universe mints here."}
+];
+const BANDS=["Common","Rare","Epic","Legendary","Mythic"];
+const RK={Common:1,Rare:2,Epic:3,Legendary:4,Mythic:5};
+const TIERS=["Bronze","Silver","Gold","Diamond"];
+const TOKENS=[
+ {s:"BONK",n:"Bonk",mint:"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",bal:"41,200,000",px:0.0000385,hue:28},
+ {s:"JUP",n:"Jupiter",mint:"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",bal:"18,400",px:0.49,hue:168},
+ {s:"WIF",n:"dogwifhat",mint:"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",bal:"2,310",px:1.34,hue:330},
+ {s:"PYTH",n:"Pyth Network",mint:"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",bal:"96,000",px:0.124,hue:265}
+];
+let _s=7;const rr=()=>(_s=_s*48271%2147483647)/2147483647;
+const ITEMS=[];
+for(let i=0;i<78;i++){
+ const c=COLLS[i%3<2?(i%3):2];
+ const band=BANDS[Math.min(4,Math.floor(Math.pow(rr(),2.0)*5))];
+ const par=Math.round((0.4+rr()*7)*100)/100;
+ const dev=RK[band]>=4?(1+rr()*.18):(.84+rr()*.26);
+ const price=Math.round(par*dev*100)/100;
+ const days=Math.round(rr()*rr()*520);
+ const isLp=i%9===8;
+ const tok=isLp
+   ? {s:"SOL–USDC",n:"Raydium CLMM",mint:"CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",hue:150,px:1}
+   : TOKENS[i%4];
+ // Underlying quantity implied by par, so the NFT page shows a real amount
+ // instead of a dash. SOL is assumed at $139 — demo data only.
+ const amt=isLp?"Full-range CLMM":Math.round(par*139/tok.px).toLocaleString('en-US');
+ const DAY=86400000, nowMs=Date.now();
+ const fmtD=(ms)=>new Date(ms).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+ ITEMS.push({id:"#"+(1000+Math.floor(rr()*8900)),coll:c.id,band,rank:Math.ceil(rr()*c.supply),
+  par,price,days,state:days?"LOCKED":"UNLOCKED",tier:TIERS[Math.min(3,Math.floor(par/1.9))],
+  seed:1000+i*37,tok,amt,
+  unlock:fmtD(nowMs+days*DAY),
+  made:fmtD(nowMs-Math.round(60+rr()*500)*DAY),
+  type:isLp?"LP Lock · CLMM":"Token Lock",
+  ...(isLp?{coupon:1,fees:Math.round(par*0.022*100)/100}:{}),
+  last:Math.round(price*(.9+rr()*.2)*100)/100});
+}
+const MINE=[
+ {id:"#3219",coll:"vault-apes",band:"Legendary",rank:142,par:4.62,price:4.24,days:472,state:"LOCKED",tier:"Diamond",seed:412,tok:TOKENS[0],amt:"12,500,000",unlock:"14 Mar 2027",made:"14 Mar 2026",total:730,type:"Token Lock",last:4.40},
+ {id:"#1271",coll:"drifters",band:"Epic",rank:88,par:1.98,price:2.12,days:0,state:"UNLOCKED",tier:"Gold",seed:587,tok:TOKENS[1],amt:"4,200",unlock:"20 Nov 2026",made:"20 May 2026",total:184,type:"Token Lock",last:2.05},
+ {id:"#4790",coll:"genesis",band:"Rare",rank:2401,par:1.10,price:1.02,days:36,state:"LOCKED",tier:"Silver",seed:901,tok:TOKENS[2],amt:"850",unlock:"02 Jan 2027",made:"02 Jul 2026",total:184,type:"Token Lock",last:1.06},
+ {id:"#0173",coll:"genesis",band:"Common",rank:7733,par:2.98,price:null,days:0,state:"REDEEMED",tier:"Bronze",seed:1044,tok:TOKENS[3],amt:"25,000",unlock:"08 Nov 2026",made:"08 Feb 2026",total:273,type:"Token Lock",red:"08 Nov 2026"},
+ {id:"#8192",coll:"genesis",band:"Mythic",rank:3,par:17.68,price:18.49,days:551,state:"LOCKED",tier:"Diamond",seed:1120,tok:{s:"SOL–USDC",n:"Raydium CLMM",mint:"CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",hue:150},amt:"Full-range CLMM",unlock:"01 Jun 2027",made:"01 Jun 2026",total:730,type:"LP Lock · CLMM",fees:0.40,coupon:1,last:18.10}
+];
+const ACT=[
+ ["sale","Sale","Vault Apes #3219","4.24",0,"72hd…92nF","2m"],
+ ["mint","Mint","Genesis Cores #8192","—",0,"4kQz…Lm2v","6m"],
+ ["lock","Lock created","12,500,000 BONK","4.62",0,"72hd…92nF","14m"],
+ ["list","Listed","Phew Drifters #1271","2.12",0,"9vBn…Rt4s","22m"],
+ ["redeem","Redeemed","Genesis Cores #0173","2.98",0,"72hd…92nF","1h"],
+ ["xfer","Transfer","Vault Apes #2918","—",0,"2pLc…Xw8h","1h"],
+ ["sale","Sale","Genesis Cores #9284","1.02",0,"6dFg…Ky1m","2h"],
+ ["fee","Coupon claimed","0.40 ◎ from CLMM","0.40",0,"72hd…92nF","3h"],
+ ["lock","Lock created","4,200 JUP","1.98",0,"8sQw…Zn3p","4h"],
+ ["sale","Sale","Phew Drifters #7294","2.44",0,"3hYt…Pq7k","5h"]
+];
+const AC={sale:"var(--green)",mint:"var(--violet)",lock:"var(--blue)",list:"var(--amber)",redeem:"var(--green)",xfer:"var(--fg3)",fee:"var(--green)"};
+const NAV=[["home","Explore"],["lock","Token Lock"],["lp","LP Lock"],["explore","Marketplace"],["collections","Collections"],["activity","Activity"]];
+const C=id=>COLLS.find(c=>c.id===id);
+
+let page="home",state="ready",bag=[],sel=null,selColl="vault-apes",tab="Buy",
+    lockTok=TOKENS[0],lockDur=12,railFil={band:null},view="grid";
+const $=s=>document.querySelector(s);
+const sol=v=>v==null?"—":`<span class="mono">${v.toFixed(2)}</span><span class="sol"></span>`;
+const usd=v=>v==null?"":"$"+(v*139).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const stEl=s=>s==="LOCKED"?'<span class="st lk"><i style="background:var(--amber)"></i>Locked</span>'
+ :s==="UNLOCKED"?'<span class="st un"><i style="background:var(--green)"></i>Redeemable</span>'
+ :'<span class="st rd"><i style="background:var(--fg3)"></i>Redeemed</span>';
+const rrEl=b=>`<span class="rr k${RK[b]}">${b}</span>`;
+const dev=i=>i.price==null?null:(i.price/i.par-1)*100;
+const devEl=i=>{const d=dev(i);return d==null?'<span class="dim">—</span>':`<span class="${d<0?"up":"dn"} mono">${d>0?"+":""}${d.toFixed(1)}%</span>`};
+
+/* ════════ artwork — flat-vector PFPs, 3 collection styles ════════ */
+function pfp(cv,seed,coll,band,forceSize){
+ const dpr=forceSize?1:Math.min(devicePixelRatio||1,2);
+ const W=forceSize||cv.clientWidth||170,H=forceSize||cv.clientHeight||W;
+ if(!W)return;
+ cv.width=W*dpr;cv.height=H*dpr;
+ const x=cv.getContext("2d");x.scale(dpr,dpr);
+ const c=C(coll)||COLLS[2];
+ let s=(seed*2654435761)%2147483647;const r=()=>(s=s*48271%2147483647)/2147483647;
+ const u=W/100, hue=(c.hue+r()*50-25+360)%360;
+ const L=(h,sa,l)=>`hsl(${h} ${sa}% ${l}%)`;
+ /* background */
+ x.fillStyle=L(hue,[38,30,24][c.style],[72,64,22][c.style]);x.fillRect(0,0,W,H);
+ if(c.style===2){x.fillStyle=L(hue,30,28);for(let i=0;i<9;i++){x.globalAlpha=.4;x.fillRect(0,i*H/9,W,H/18);}x.globalAlpha=1}
+ /* body / jacket */
+ const jh=(hue+[160,40,200][c.style]+r()*40)%360;
+ x.fillStyle=L(jh,[62,34,46][c.style],[46,40,34][c.style]);
+ x.beginPath();x.moveTo(W*.5,H*.60);
+ x.bezierCurveTo(W*.14,H*.70,W*.06,H*.86,W*.04,H*1.02);
+ x.lineTo(W*.96,H*1.02);
+ x.bezierCurveTo(W*.94,H*.86,W*.86,H*.70,W*.5,H*.60);x.closePath();x.fill();
+ /* neck */
+ const sk=[ [hue,30,[36,42,48][Math.floor(r()*3)]], [hue+6,12,[62,70,56][Math.floor(r()*3)]], [hue,16,[58,64,70][Math.floor(r()*3)]] ][c.style];
+ x.fillStyle=L(sk[0],sk[1],sk[2]-8);
+ x.fillRect(W*.40,H*.54,W*.20,H*.14);
+ /* head */
+ x.fillStyle=L(sk[0],sk[1],sk[2]);
+ x.beginPath();
+ if(c.style===2){x.roundRect(W*.26,H*.18,W*.48,H*.42,[W*.10]);}
+ else{x.ellipse(W*.5,H*.40,W*.245,H*.235,0,0,7);}
+ x.fill();
+ /* ears */
+ if(c.style===0){x.beginPath();x.ellipse(W*.25,H*.38,W*.055,H*.07,0,0,7);x.ellipse(W*.75,H*.38,W*.055,H*.07,0,0,7);x.fill();}
+ if(c.style===2){x.fillStyle=L(hue,50,60);x.fillRect(W*.22,H*.30,W*.035,H*.14);x.fillRect(W*.745,H*.30,W*.035,H*.14);}
+ /* muzzle (apes) */
+ if(c.style===0){x.fillStyle=L(sk[0],sk[1]-8,sk[2]+13);
+  x.beginPath();x.ellipse(W*.5,H*.465,W*.135,H*.10,0,0,7);x.fill();}
+ /* eyes or eyewear */
+ const ew=r();
+ if(ew<.42){ /* glasses */
+  const gh=(hue+180+r()*120)%360;
+  x.fillStyle=L(gh,70,52);
+  x.beginPath();x.roundRect(W*.285,H*.345,W*.175,H*.095,W*.022);x.fill();
+  x.beginPath();x.roundRect(W*.54,H*.345,W*.175,H*.095,W*.022);x.fill();
+  x.fillRect(W*.46,H*.382,W*.08,H*.018);
+  x.fillStyle="rgba(255,255,255,.28)";
+  x.beginPath();x.roundRect(W*.30,H*.355,W*.06,H*.03,2);x.fill();
+ }else{
+  x.fillStyle="#F6F8FB";
+  x.beginPath();x.ellipse(W*.395,H*.385,W*.047,H*.038,0,0,7);x.ellipse(W*.605,H*.385,W*.047,H*.038,0,0,7);x.fill();
+  x.fillStyle="#14181F";
+  const lk=(r()-.5)*W*.018;
+  x.beginPath();x.ellipse(W*.395+lk,H*.387,W*.024,H*.026,0,0,7);x.ellipse(W*.605+lk,H*.387,W*.024,H*.026,0,0,7);x.fill();
+ }
+ /* mouth */
+ x.strokeStyle="#1A1F27";x.lineWidth=2*u/2.4;x.lineCap="round";
+ if(r()<.4){ /* grin */
+  x.fillStyle="#F3F5F8";x.beginPath();x.roundRect(W*.42,H*.485,W*.16,H*.048,W*.012);x.fill();
+  x.strokeStyle="#B9C1CC";x.lineWidth=1;
+  for(let i=1;i<4;i++){x.beginPath();x.moveTo(W*.42+i*W*.04,H*.485);x.lineTo(W*.42+i*W*.04,H*.533);x.stroke()}
+ }else{x.beginPath();x.arc(W*.5,H*.478,W*.045,.25,Math.PI-.25);x.stroke()}
+ /* headwear */
+ const hw=r();
+ if(hw<.46){ /* beanie */
+  const bh=(hue+120+r()*180)%360;
+  x.fillStyle=L(bh,[58,36,44][c.style],[40,44,42][c.style]);
+  x.beginPath();x.ellipse(W*.5,H*.255,W*.258,H*.155,0,Math.PI,0);x.fill();
+  x.fillRect(W*.242,H*.245,W*.516,H*.055);
+  x.fillStyle=L(bh,[58,36,44][c.style],[52,56,54][c.style]);
+  x.fillRect(W*.242,H*.258,W*.516,H*.026);
+ }else if(hw<.72){ /* cap */
+  const bh=(hue+200+r()*120)%360;
+  x.fillStyle=L(bh,52,38);
+  x.beginPath();x.ellipse(W*.5,H*.262,W*.252,H*.145,0,Math.PI,0);x.fill();
+  x.fillRect(W*.50,H*.252,W*.30,H*.038);
+ }else if(hw<.82&&RK[band]>=4){ /* crown */
+  x.fillStyle="#E9B949";
+  x.beginPath();x.moveTo(W*.30,H*.245);x.lineTo(W*.34,H*.155);x.lineTo(W*.42,H*.215);
+  x.lineTo(W*.50,H*.135);x.lineTo(W*.58,H*.215);x.lineTo(W*.66,H*.155);x.lineTo(W*.70,H*.245);
+  x.closePath();x.fill();
+ }
+ /* mythic aura */
+ if(band==="Mythic"){x.strokeStyle="rgba(255,255,255,.5)";x.lineWidth=1.6;
+  for(let i=0;i<3;i++){x.beginPath();x.arc(W*.5,H*.40,W*(.30+i*.05),-.9,-.1);x.stroke()}}
+}
+function paint(){
+ document.querySelectorAll("canvas[data-s]").forEach(cv=>{
+  if(cv.dataset.kind==="tok")tokArt(cv,+cv.dataset.hue);
+  else pfp(cv,+cv.dataset.s,cv.dataset.c,cv.dataset.b||"Common")});
+ document.querySelectorAll("canvas[data-feat]").forEach(cv=>featArt(cv,cv.dataset.feat,+cv.dataset.hue));
+}
+function tokArt(cv,hue){
+ const dpr=Math.min(devicePixelRatio||1,2),W=cv.clientWidth||30;
+ cv.width=W*dpr;cv.height=W*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
+ const g=x.createLinearGradient(0,0,W,W);g.addColorStop(0,`hsl(${hue} 70% 58%)`);g.addColorStop(1,`hsl(${(hue+38)%360} 70% 42%)`);
+ x.fillStyle=g;x.beginPath();x.arc(W/2,W/2,W/2,0,7);x.fill();
+ x.fillStyle="rgba(255,255,255,.9)";x.font=`700 ${W*.42}px var(--ui)`;x.textAlign="center";x.textBaseline="middle";
+}
+
+/* ════════ identity avatars ════════
+   Rendered ONCE to a data URL and cached. A grid of 78 cards would otherwise
+   need 78 extra live canvases just for the small collection/token marks. */
+const _cAva={}, _tAva={};
+const VTICK=`<svg class="vtick" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="var(--blue)"/><path d="m7.5 12.5 3 3 6-6.5" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+function collAvatar(id){
+ if(_cAva[id])return _cAva[id];
+ const c=C(id)||COLLS[2];
+ const cv=document.createElement('canvas');
+ pfp(cv,c.style*97+5,c.id,'Legendary',48);
+ return _cAva[id]=cv.toDataURL();
+}
+
+function tokenAvatar(sym){
+ if(_tAva[sym])return _tAva[sym];
+ const known=TOKENS.find(t=>t.s===sym);
+ // Deterministic hue for pairs and anything not in the registry.
+ const hue=known?known.hue:[...sym].reduce((a,ch)=>(a*31+ch.charCodeAt(0))%360,7);
+ const S=40,cv=document.createElement('canvas');cv.width=cv.height=S;
+ const x=cv.getContext('2d');
+ const g=x.createLinearGradient(0,0,S,S);
+ g.addColorStop(0,`hsl(${hue} 72% 58%)`);g.addColorStop(1,`hsl(${(hue+42)%360} 70% 40%)`);
+ x.fillStyle=g;x.beginPath();x.arc(S/2,S/2,S/2,0,7);x.fill();
+ // Pairs get a split mark so SOL–USDC never reads as a single asset.
+ if(sym.includes('–')||sym.includes('/')){
+  x.save();x.beginPath();x.arc(S/2,S/2,S/2,0,7);x.clip();
+  x.fillStyle=`hsl(${(hue+150)%360} 68% 48%)`;x.fillRect(S/2,0,S/2,S);x.restore();
+ } else {
+  x.fillStyle='rgba(255,255,255,.95)';
+  x.font=`700 ${S*0.46}px system-ui,sans-serif`;
+  x.textAlign='center';x.textBaseline='middle';
+  x.fillText(sym.slice(0,1),S/2,S/2+1);
+ }
+ return _tAva[sym]=cv.toDataURL();
+}
+
+/* ════════ components ════════ */
+function card(it,i){
+ const s=bag.includes(it.id+it.seed);
+ const c=C(it.coll)||COLLS[2];
+ const sym=it.tok?.s ?? c.sym;
+ return `<article class="card ${s?"sel":""}" data-item="${it.seed}" tabindex="0" role="button"
+   aria-label="${c.n} ${it.id} — open details">
+  <button class="chk" data-pick="${it.seed}" aria-pressed="${s}" title="${s?"Remove from bag":"Add to bag"}"
+    aria-label="${s?"Remove from bag":"Add to bag"}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="m5 13 4.5 4.5L19 7" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <div class="art"><canvas data-s="${it.seed}" data-c="${it.coll}" data-b="${it.band}"></canvas>
+   <span class="tokchip"><img src="${tokenAvatar(sym)}" alt="">${sym}</span>
+   <div class="ovl">
+    <span class="tagv"><i style="background:${["#8A93A1","#4A90D9","#9B6BFF","#E9B949","#FF66A8"][RK[it.band]-1]}"></i>${it.rank}</span>
+    <span class="tagv r">${it.state==="UNLOCKED"?'<i style="background:var(--green)"></i>Now':it.state==="REDEEMED"?'<i style="background:#68717F"></i>Done':'<i style="background:var(--amber)"></i>'+it.days+"d"}</span>
+   </div></div>
+  <div class="inf">
+   <div class="idn"><img src="${collAvatar(it.coll)}" alt=""><span class="cn">${c.n}</span>${c.tier!=="HOUSE"?VTICK:""}</div>
+   <div class="t">${it.id}</div>
+   <div class="p">${it.price==null?'<span class="dim" style="font-size:12.5px">Not listed</span>':sol(it.price)}
+    ${it.price!=null?`<small>par ${it.par.toFixed(2)}</small>`:""}</div></div>
+ </article>`;
+}
+const gridOf=list=>list.length?`<div class="grid">${list.map(card).join("")}</div>`:emptyBox();
+function emptyBox(){return `<div class="empty"><div>
+ <div style="font-size:15px;font-weight:650;color:var(--fg)">Nothing matches</div>
+ <div style="margin-top:5px;max-width:34ch">Try clearing a filter, or lock a token to mint the first position in this collection.</div>
+ <button class="btn sm" style="margin:14px auto 0" data-go="lock">Lock a token</button></div></div>`}
+function itemsFor(cid){let l=ITEMS.filter(i=>!cid||i.coll===cid);
+ if(railFil.band)l=l.filter(i=>i.band===railFil.band);return l}
+
+/* ════════ rail ════════ */
+function railFilters(cid){
+ const l=ITEMS.filter(i=>!cid||i.coll===cid);
+ return `<div class="grp"><div class="h">Collection</div>
+  ${COLLS.map(c=>`<button data-coll="${c.id}" aria-pressed="${selColl===c.id&&page==="collection"}">
+   <canvas data-s="${c.style*97+5}" data-c="${c.id}" data-b="Epic" style="width:20px;height:20px;border-radius:5px;flex:none"></canvas>
+   ${c.n}<span class="n">${c.supply.toLocaleString()}</span></button>`).join("")}</div>
+ <div class="grp"><div class="h">Rarity</div>
+  ${BANDS.map(b=>`<button data-band="${b}" aria-pressed="${railFil.band===b}">
+   <span class="sw" style="background:${["#8A93A1","#4A90D9","#9B6BFF","#E9B949","#FF66A8"][RK[b]-1]}"></span>${b}
+   <span class="n">${l.filter(i=>i.band===b).length}</span></button>`).join("")}</div>
+ <div class="grp"><div class="h">Status</div>
+  <button aria-pressed="false"><span class="sw" style="background:var(--green)"></span>Redeemable now<span class="n">${l.filter(i=>i.state==="UNLOCKED").length}</span></button>
+  <button aria-pressed="false"><span class="sw" style="background:var(--amber)"></span>Locked<span class="n">${l.filter(i=>i.state==="LOCKED").length}</span></button>
+  <button aria-pressed="false"><span class="sw" style="background:var(--blue)"></span>Below par<span class="n">${l.filter(i=>i.price<i.par).length}</span></button></div>
+ <div class="grp"><div class="h">Price (◎)</div><div class="rng"><input placeholder="Min"><input placeholder="Max"></div></div>
+ <div class="grp"><div class="h">Financial tier</div>
+  ${TIERS.map(t=>`<button aria-pressed="false">${t}<span class="n">${l.filter(i=>i.tier===t).length}</span></button>`).join("")}</div>
+ <div class="grp"><div class="h">Traits</div>
+  ${[["Headwear",7],["Eyewear",6],["Jacket",5],["Background",6]].map(t=>`<button aria-pressed="false">${t[0]}<span class="n">${t[1]}</span></button>`).join("")}</div>`;
+}
+
+/* ════════ pages ════════ */
+const P={};
+
+/* ═══════════ homepage ═══════════ */
+const FEATURES=[
+ {k:"lock", go:"lock",        tag:"Core product", hue:214, title:"Lock tokens",
+  sub:"Deposit into a program-owned vault and receive a transferable NFT that carries the right to redeem it.", cta:"Lock tokens"},
+ {k:"lp",   go:"lp",          tag:"V1.5",         hue:158, title:"Lock liquidity",
+  sub:"Lock a supported AMM position. CLMM positions keep paying fees to whoever holds the NFT.", cta:"Explore LP Lock", alt:1},
+ {k:"coll", go:"collections", tag:"3 live",       hue:272, title:"Explore collections",
+  sub:"Original PFP universes with their own artwork, traits and verifiable rarity.", cta:"Explore collections", alt:1},
+ {k:"mkt",  go:"explore",     tag:"84 listed",    hue:28,  title:"Trade positions",
+  sub:"Buy and sell locked positions. Every listing shows what it redeems for, not just its price.", cta:"Open marketplace", alt:1},
+ {k:"redeem",go:"portfolio",  tag:"Instant",      hue:142, title:"Redeem unlocked",
+  sub:"The moment a lock expires the holder can withdraw. No queue, no approval, no admin gate.", cta:"View redeemable", alt:1},
+];
+const LIVE=[
+ {kind:"LOCK",   col:"var(--blue)",   coll:"vault-apes", seed:3219, who:"72hd…92nF", t:"12,500,000 BONK", l:"Par", v:"4.62", ago:"2m", tier:"Diamond", band:"Legendary"},
+ {kind:"MINT",   col:"var(--violet)", coll:"genesis",    seed:8192, who:"4kQz…Lm2v", t:"Genesis Cores #8192", l:"Pulled", v:"Mythic", ago:"6m", tier:"Diamond", band:"Mythic"},
+ {kind:"SALE",   col:"var(--green)",  coll:"drifters",   seed:1271, who:"9vBn…Rt4s", t:"Phew Drifters #1271", l:"Price", v:"2.12", ago:"11m", tier:"Gold", band:"Epic"},
+ {kind:"REDEEM", col:"var(--green)",  coll:"genesis",    seed:173,  who:"2pLc…Xw8h", t:"25,000 PYTH out", l:"Par", v:"2.98", ago:"24m", tier:"Bronze", band:"Common"},
+ {kind:"LP",     col:"var(--amber)",  coll:"genesis",    seed:9001, who:"6dFg…Ky1m", t:"SOL–USDC full range", l:"Par", v:"17.68", ago:"38m", tier:"Diamond", band:"Epic"},
+ {kind:"XFER",   col:"var(--fg3)",    coll:"vault-apes", seed:4790, who:"8sQw…Zn3p", t:"Vault Apes #4790", l:"Par", v:"1.10", ago:"52m", tier:"Silver", band:"Rare"},
+ {kind:"LOCK",   col:"var(--blue)",   coll:"drifters",   seed:5512, who:"3hYt…Pq7k", t:"4,200 JUP", l:"Par", v:"1.98", ago:"1h", tier:"Gold", band:"Rare"},
+ {kind:"SALE",   col:"var(--green)",  coll:"vault-apes", seed:7294, who:"5nMd…Vb2x", t:"Vault Apes #7294", l:"Price", v:"2.44", ago:"1h", tier:"Silver", band:"Epic"},
+];
+let liveTab="All", mSort={k:"vol",d:-1};
+
+/** Distinct graphic per feature card — drawn, not fetched. */
+function featArt(cv,kind,hue){
+ const dpr=Math.min(devicePixelRatio||1,2),W=cv.clientWidth||224,H=cv.clientHeight||W*1.25;
+ if(!W)return;
+ cv.width=W*dpr;cv.height=H*dpr;const x=cv.getContext("2d");x.scale(dpr,dpr);
+ const L=(h,s,l)=>`hsl(${h} ${s}% ${l}%)`;
+ const g=x.createLinearGradient(0,0,W,H);
+ g.addColorStop(0,L(hue,52,22));g.addColorStop(1,L((hue+34)%360,46,11));
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+ const cx=W/2, cy=H*0.42, A=L(hue,78,62), B=L((hue+40)%360,72,52);
+ x.lineCap="round";x.lineJoin="round";
+
+ if(kind==="lock"){
+  for(let i=0;i<4;i++){x.beginPath();x.arc(cx,cy,34+i*16,-2.5,-0.64);x.strokeStyle=A;x.globalAlpha=.16+i*.06;x.lineWidth=2;x.stroke()}
+  x.globalAlpha=1;
+  x.strokeStyle=A;x.lineWidth=9;x.beginPath();x.arc(cx,cy-20,21,Math.PI,0);x.stroke();
+  x.fillStyle=A;x.beginPath();x.roundRect(cx-34,cy-20,68,50,9);x.fill();
+  x.fillStyle=L(hue,60,16);x.beginPath();x.arc(cx,cy+3,7,0,7);x.fill();
+  x.fillRect(cx-2.5,cy+3,5,13);
+ } else if(kind==="lp"){
+  x.globalAlpha=.9;
+  x.fillStyle=A;x.beginPath();x.arc(cx-19,cy,31,0,7);x.fill();
+  x.fillStyle=B;x.globalAlpha=.78;x.beginPath();x.arc(cx+19,cy,31,0,7);x.fill();
+  x.globalAlpha=1;
+  x.strokeStyle="rgba(255,255,255,.5)";x.lineWidth=2;
+  for(let i=0;i<3;i++){x.beginPath();
+   for(let t=-60;t<=60;t+=4){x.lineTo(cx+t,cy+48+i*11+Math.sin((t+i*30)/13)*5)}
+   x.globalAlpha=.5-i*.14;x.stroke()}
+  x.globalAlpha=1;
+ } else if(kind==="coll"){
+  const n=3,s=30,gp=9,tot=n*s+(n-1)*gp;
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++){
+   const i=r*n+c;
+   x.fillStyle=i%3===0?A:i%3===1?B:L((hue+200)%360,56,44);
+   x.globalAlpha=.55+((i*37)%45)/100;
+   x.beginPath();x.roundRect(cx-tot/2+c*(s+gp),cy-tot/2+r*(s+gp),s,s,7);x.fill();
+  }
+  x.globalAlpha=1;
+ } else if(kind==="mkt"){
+  const bars=[34,58,44,72,52];
+  bars.forEach((b,i)=>{
+   x.fillStyle=i===3?A:B;x.globalAlpha=i===3?1:.52;
+   x.beginPath();x.roundRect(cx-74+i*31,cy+34-b,20,b,5);x.fill();
+  });
+  x.globalAlpha=1;x.strokeStyle="rgba(255,255,255,.55)";x.lineWidth=2;x.setLineDash([5,4]);
+  x.beginPath();x.moveTo(cx-80,cy-4);x.lineTo(cx+80,cy-4);x.stroke();x.setLineDash([]);
+  x.fillStyle="rgba(255,255,255,.75)";x.font="700 10px system-ui";x.fillText("PAR",cx-78,cy-9);
+ } else {
+  x.strokeStyle=A;x.lineWidth=9;x.beginPath();x.arc(cx,cy-18,21,Math.PI*1.05,Math.PI*2.1);x.stroke();
+  x.fillStyle=A;x.beginPath();x.roundRect(cx-34,cy-18,68,48,9);x.fill();
+  x.strokeStyle=L(hue,80,70);x.lineWidth=3.5;
+  for(let i=0;i<3;i++){x.globalAlpha=1-i*.28;x.beginPath();
+   x.moveTo(cx,cy+40+i*14);x.lineTo(cx,cy+52+i*14);x.stroke()}
+  x.globalAlpha=1;
+  x.beginPath();x.moveTo(cx-9,cy+78);x.lineTo(cx,cy+88);x.lineTo(cx+9,cy+78);x.stroke();
+ }
+ const sh=x.createLinearGradient(0,H*0.45,0,H);
+ sh.addColorStop(0,"rgba(5,7,11,0)");sh.addColorStop(1,"rgba(5,7,11,.55)");
+ x.fillStyle=sh;x.fillRect(0,H*0.45,W,H*0.55);
+}
+
+const KINDCOL={LOCK:"var(--blue)",MINT:"var(--violet)",SALE:"var(--green)",REDEEM:"var(--green)",LP:"var(--amber)",XFER:"var(--fg3)"};
+function liveCard(a){
+ return `<article class="liv" data-nft="${a.seed}" tabindex="0" role="button">
+  <div class="art2"><canvas data-s="${a.seed}" data-c="${a.coll}" data-b="${a.band}"></canvas>
+   <span class="who"><i style="background:${a.col}"></i>${a.who}</span>
+   <span class="kind" style="background:color-mix(in srgb,${a.col} 26%,rgba(8,10,14,.8));color:${a.col}">${a.kind}</span></div>
+  <div class="bd2"><div class="t">${a.t}</div>
+   <div class="r"><span class="l">${a.l}</span><span class="v">${a.v==="Mythic"?'<span class="rr k5">Mythic</span>':a.v+" ◎"}</span></div>
+   <div class="ago">${a.ago} ago · ${a.tier}</div></div></article>`;
+}
+const VERIFIED=`<svg class="ver" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="10" fill="var(--blue)"/><path d="m7.5 12.5 3 3 6-6.5" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+P.home=()=>{
+ const live=LIVE.filter(a=>liveTab==="All"
+   ||(liveTab==="Locks"&&(a.kind==="LOCK"||a.kind==="LP"))
+   ||(liveTab==="Mints"&&a.kind==="MINT")
+   ||(liveTab==="Trades"&&(a.kind==="SALE"||a.kind==="XFER"))
+   ||(liveTab==="Redemptions"&&a.kind==="REDEEM"));
+ const rows=[...COLLS].sort((a,b)=>{
+   const k=mSort.k==="floor"?["floor"]:mSort.k==="items"?["supply"]:mSort.k==="listed"?["listed"]:mSort.k==="chg"?["chg"]:["vol"];
+   return (a[k[0]]-b[k[0]])*mSort.d;
+ });
+ const th=(k,label,cls)=>`<th class="sortable ${cls||""}" data-sort="${k}" ${mSort.k===k?`aria-sort="${mSort.d<0?"descending":"ascending"}"`:""}>${label}<span class="ar">${mSort.k===k?(mSort.d<0?"▾":"▴"):"▾"}</span></th>`;
+ const trending=ITEMS.filter(i=>i.price!=null).sort((a,b)=>(a.price/a.par)-(b.price/b.par)).slice(0,12);
+
+ return{rail:null,side:null,main:`<div class="home">
+
+ <!-- 1 · featured -->
+ <section class="sec">
+  <div class="hrail">
+   ${FEATURES.map(f=>`<article class="feat ${f.alt?"alt":""}" data-go="${f.go}" tabindex="0" role="button">
+    <div class="fx"><canvas data-feat="${f.k}" data-hue="${f.hue}"></canvas><span class="shade"></span></div>
+    <span class="tag">${f.tag}</span>
+    <span class="dots"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M5 9h14M5 15h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></span>
+    <div class="cap"><h3>${f.title}</h3><p>${f.sub}</p><span class="cta">${f.cta}
+     <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg></span></div>
+   </article>`).join("")}
+  </div>
+ </section>
+
+ <!-- 2 · live -->
+ <section class="sec">
+  <div class="sech"><div class="tabs2">
+   ${["All","Locks","Mints","Trades","Redemptions"].map(t=>`<button data-live="${t}" aria-pressed="${liveTab===t}">${t==="All"?"Live on Phew Run":t}</button>`).join("")}
+  </div><span class="sp"><span class="st un"><i style="background:var(--green)"></i>Streaming</span>
+   <button class="seeall" data-go="activity">All activity <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg></button></span></div>
+  <div class="hrail">${live.length?live.map(liveCard).join(""):`<div class="dim" style="padding:28px 4px;font-size:12.5px">No ${liveTab.toLowerCase()} in the last hour.</div>`}</div>
+ </section>
+
+ <!-- 3 · trending collections -->
+ <section class="sec">
+  <div class="sech"><h2>Trending collections</h2>
+   <span class="sp"><button class="seeall" data-go="collections">See all <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg></button></span></div>
+  <div class="hrail">
+   ${COLLS.map(c=>`<article class="trc" data-collopen="${c.id}" tabindex="0" role="button">
+    <div class="bnr"><canvas data-s="${c.style*31+9}" data-c="${c.id}" data-b="Mythic"></canvas></div>
+    <canvas class="av2" data-s="${c.style*97+5}" data-c="${c.id}" data-b="Legendary"></canvas>
+    <div class="bd3"><div class="nm">${c.n}${c.tier!=="HOUSE"?VERIFIED:""}</div>
+     <div class="st2">
+      <div><div class="l">Floor</div><div class="v">${c.floor.toFixed(2)} ◎</div></div>
+      <div><div class="l">Items</div><div class="v">${c.supply.toLocaleString()}</div></div>
+      <div><div class="l">24h</div><div class="v ${c.chg<0?"dn":"up"}">${c.chg>0?"+":""}${c.chg}%</div></div>
+     </div></div></article>`).join("")}
+  </div>
+ </section>
+
+ <!-- 4 · trending positions -->
+ <section class="sec">
+  <div class="sech"><h2>Positions trading below par</h2>
+   <span class="sp"><span class="dim" style="font-size:11.5px">Price and par shown separately</span>
+    <button class="seeall" data-go="explore">Marketplace <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg></button></span></div>
+  <div class="hrail">${trending.map(i=>`
+   <article class="card" data-item="${i.seed}" tabindex="0" role="button" style="width:158px">
+    <div class="art"><canvas data-s="${i.seed}" data-c="${i.coll}" data-b="${i.band}"></canvas>
+     <div class="ovl"><span class="tagv"><i style="background:${["#8A93A1","#4A90D9","#9B6BFF","#E9B949","#FF66A8"][RK[i.band]-1]}"></i>${i.rank}</span>
+      <span class="tagv r">${i.state==="UNLOCKED"?'<i style="background:var(--green)"></i>Now':'<i style="background:var(--amber)"></i>'+i.days+"d"}</span></div></div>
+    <div class="inf"><div class="t">${i.id} · ${i.tok.s}</div>
+     <div class="p">${sol(i.price)}<small>par ${i.par.toFixed(2)}</small></div>
+     <div style="font-size:10.5px;margin-top:3px">${devEl(i)} <span class="dim">to par</span></div></div></article>`).join("")}
+  </div>
+ </section>
+
+ <!-- 5 · market overview -->
+ <section class="sec">
+  <div class="sech"><h2>Market overview</h2>
+   <span class="sp"><button class="ctl" aria-pressed="true">24H</button><button class="ctl">7D</button>
+    <button class="seeall" data-go="collections">See all</button></span></div>
+  <div class="mtbl"><div class="tw"><table><thead><tr>
+   <th style="width:34%">Collection</th>${th("floor","Floor","r")}${th("chg","24h %","r")}${th("vol","Volume","r")}
+   <th class="r">Sales</th>${th("listed","Listed","r")}${th("items","Positions","r")}<th class="r">Redeemable</th></tr></thead><tbody>
+   ${rows.map((c,n)=>`<tr data-collopen="${c.id}">
+    <td><div class="cel"><span class="rankn">${n+1}</span>
+     <canvas data-s="${c.style*97+5}" data-c="${c.id}" data-b="Legendary" style="width:26px;height:26px;border-radius:7px"></canvas>
+     <span style="display:flex;align-items:center;gap:5px;font-weight:650">${c.n}${c.tier!=="HOUSE"?VERIFIED:""}</span></div></td>
+    <td class="r">${c.floor.toFixed(2)} ◎</td>
+    <td class="r ${c.chg<0?"dn":"up"}">${c.chg>0?"+":""}${c.chg}%</td>
+    <td class="r">${c.vol} ◎</td>
+    <td class="r">${Math.round(c.vol/c.floor/6)}</td>
+    <td class="r">${c.listed}<div class="sub">${(c.listed/c.supply*100).toFixed(1)}%</div></td>
+    <td class="r">${c.supply.toLocaleString()}</td>
+    <td class="r up">${Math.round(c.supply*0.04).toLocaleString()}</td></tr>`).join("")}
+  </tbody></table></div></div>
+  <div class="msg i"><div><b>Floor is shown only where open listings exist.</b> Supply grows as people lock, so rarity here is proportional, not capped — we never advertise a fixed cap we cannot honour. A position's market price is not its locked principal; the two are always displayed separately.</div></div>
+ </section>
+</div>`}};
+
+P.explore=()=>({rail:railFilters(null),side:bagPanel(),main:`
+ <div class="bar">
+  <span class="seg"><button aria-pressed="${view==="grid"}" data-view="grid">Grid</button><button aria-pressed="${view==="list"}" data-view="list">List</button></span>
+  <button class="ctl">Price: Low → High <svg width="10" height="10" viewBox="0 0 24 24" fill="none"><path d="m6 9 6 6 6-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+  <button class="ctl" aria-pressed="true">Below par</button>
+  <button class="ctl">Redeemable</button>
+  <button class="ctl">Coupon</button>
+  <span class="sp">
+   <span class="dim" style="font-size:12.5px"><b style="color:var(--fg)">${itemsFor(null).length}</b> listed · floor <span class="mono">0.71</span><span class="sol"></span></span>
+   <button class="ctl" id="sweep">Sweep</button></span>
+ </div>
+ ${view==="grid"?gridOf(itemsFor(null)):listTable(itemsFor(null))}`});
+
+function listTable(l){return `<div class="tw"><table><thead><tr>
+ <th>Item</th><th>Collection</th><th>Rarity</th><th class="r">Rank</th><th class="r">Price</th><th class="r">Par</th><th class="r">vs par</th><th class="r">Unlocks</th><th>Status</th><th class="r">Last</th></tr></thead><tbody>
+ ${l.map(i=>`<tr data-item="${i.seed}"><td><div class="cel"><canvas data-s="${i.seed}" data-c="${i.coll}" data-b="${i.band}"></canvas><b>${i.id}</b></div></td>
+ <td class="mut">${C(i.coll).n}</td><td>${rrEl(i.band)}</td><td class="r mono">${i.rank}</td>
+ <td class="r">${sol(i.price)}</td><td class="r">${sol(i.par)}</td><td class="r">${devEl(i)}</td>
+ <td class="r mono">${i.state==="UNLOCKED"?'<span class="up">now</span>':i.days+"d"}</td>
+ <td>${stEl(i.state)}</td><td class="r">${sol(i.last)}</td></tr>`).join("")}
+ </tbody></table></div>`}
+
+P.collections=()=>({rail:null,side:null,main:`
+ <div class="bar"><h2>Collections</h2>
+  <span class="sp"><button class="ctl" aria-pressed="true">24H</button><button class="ctl">7D</button><button class="ctl">30D</button></span></div>
+ <div class="tw"><table><thead><tr><th style="width:38%">Collection</th><th class="r">Floor</th><th class="r">24h</th><th class="r">Volume</th>
+  <th class="r">Items</th><th class="r">Listed</th><th class="r">Owners</th><th class="r">Median vs par</th></tr></thead><tbody>
+ ${COLLS.map(c=>`<tr data-collopen="${c.id}"><td><div class="cel">
+   <canvas data-s="${c.style*97+5}" data-c="${c.id}" data-b="Legendary" style="width:38px;height:38px;border-radius:8px"></canvas>
+   <div><div style="font-weight:650;font-size:13px">${c.n}</div><div class="dim mono" style="font-size:11px">${c.mint.slice(0,22)}${c.mint.length>22?"…":""}</div></div></div></td>
+  <td class="r">${sol(c.floor)}</td><td class="r ${c.chg<0?"dn":"up"} mono">${c.chg>0?"+":""}${c.chg}%</td>
+  <td class="r">${sol(c.vol)}</td><td class="r mono">${c.supply.toLocaleString()}</td>
+  <td class="r mono">${c.listed}</td><td class="r mono">${c.owners.toLocaleString()}</td>
+  <td class="r ${c.chg<0?"up":"dn"} mono">${c.chg<0?"−":"+"}${Math.abs(c.chg/3).toFixed(1)}%</td></tr>`).join("")}
+ </tbody></table></div>
+ <div class="pad"><div class="msg i"><div><b>Floor is shown only where real listings exist.</b> Supply grows as people lock, so rarity here is proportional rather than capped — we never advertise a fixed cap we cannot honour.</div></div></div>`});
+
+P.collection=()=>{const c=C(selColl),l=itemsFor(selColl);
+ return{rail:railFilters(selColl),side:bagPanel(),main:`
+ <div class="banner"><canvas data-s="${c.style*31+9}" data-c="${c.id}" data-b="Mythic"></canvas></div>
+ <div class="chead">
+  <canvas data-s="${c.style*97+5}" data-c="${c.id}" data-b="Legendary"></canvas>
+  <div style="flex:1;min-width:220px">
+   <div style="display:flex;align-items:center;gap:8px"><h1>${c.n}</h1><span class="st bl">Verified</span></div>
+   <div class="mut" style="font-size:12.5px;margin-top:3px;max-width:62ch">${c.desc}</div>
+   <div class="dim mono" style="font-size:11px;margin-top:4px">${c.mint}</div>
+  </div>
+  <div class="stats">
+   <div><div class="l">Floor</div><div class="v">${sol(c.floor)}</div></div>
+   <div><div class="l">24h vol</div><div class="v">${sol(c.vol)}</div></div>
+   <div><div class="l">Items</div><div class="v mono">${c.supply.toLocaleString()}</div></div>
+   <div><div class="l">Listed</div><div class="v mono">${c.listed}</div></div>
+   <div><div class="l">Owners</div><div class="v mono">${c.owners.toLocaleString()}</div></div>
+  </div>
+ </div>
+ <div class="bar" style="border-top:1px solid var(--line)">
+  <span class="seg"><button aria-pressed="${view==="grid"}" data-view="grid">Items</button><button aria-pressed="${view==="list"}" data-view="list">Table</button><button data-go="activity">Activity</button></span>
+  <button class="ctl">Price: Low → High</button>
+  ${railFil.band?`<button class="ctl" aria-pressed="true" data-band="${railFil.band}">${railFil.band} ✕</button>`:""}
+  <span class="sp"><span class="dim" style="font-size:12.5px"><b style="color:var(--fg)">${l.length}</b> shown</span></span>
+ </div>
+ ${view==="grid"?gridOf(l):listTable(l)}`}};
+
+P.nft=()=>{const it=[...MINE,...ITEMS].find(i=>i.seed===sel)||MINE[0];const c=C(it.coll);
+ const open=it.state==="UNLOCKED";
+ return{rail:null,side:nftSide(it),main:`
+ <div class="bar"><button class="ctl" data-collopen="${it.coll}">← ${c.n}</button>
+  <span class="sp"><button class="ctl">Share</button><button class="ctl">Refresh metadata</button></span></div>
+ <div class="pad" style="display:grid;grid-template-columns:minmax(0,440px) 1fr;gap:20px;align-items:start">
+  <div>
+   <div style="border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--s1)">
+    <canvas data-s="${it.seed}" data-c="${it.coll}" data-b="${it.band}" style="width:100%;aspect-ratio:1;display:block"></canvas></div>
+   <div style="display:flex;gap:7px;margin-top:10px;flex-wrap:wrap">${rrEl(it.band)}${stEl(it.state)}<span class="st bl">${it.tier} tier</span>
+    <span class="st rd">Rank ${it.rank}</span></div>
+   <div class="panel" style="margin-top:12px"><div class="ph"><h3>Traits</h3><span class="sp dim" style="font-size:11.5px">6 of 11 categories</span></div>
+    <div style="padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px">
+    ${[["Background","Molten","3.0%"],["Base","Ape B","35%"],["Eyewear","Visor","12%"],["Headwear","Beanie","22%"],["Jacket","Puffer","18%"],["Signature","Firstlight","1.1%"]]
+     .map(t=>`<div style="background:var(--s2);border-radius:7px;padding:8px 10px">
+      <div class="dim" style="font-size:10.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase">${t[0]}</div>
+      <div style="font-size:12.5px;font-weight:600;margin-top:1px">${t[1]}</div>
+      <div class="dim" style="font-size:11px">${t[2]} have this</div></div>`).join("")}</div></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:12px">
+   <div><div class="mut" style="font-size:12.5px">${c.n}</div><h1 style="font-size:1.7rem;margin-top:1px">${it.id}</h1></div>
+   <div class="panel"><div class="ph"><h3>Underlying position</h3><span class="sp st bl">On-chain · authoritative</span></div>
+    <div class="pb"><dl class="kv">
+     <dt>Product</dt><dd>${it.type||"Token Lock"}</dd>
+     <dt>Token</dt><dd>${it.tok.n} (${it.tok.s})</dd>
+     <dt>Mint address</dt><dd class="mono" style="font-size:10.5px">${it.tok.mint}</dd>
+     <dt>Amount locked</dt><dd>${it.amt||"—"}</dd>
+     <dt>Opened</dt><dd>${it.made||"—"}</dd>
+     <dt>Original unlock</dt><dd>${it.unlock||"—"}</dd>
+     <dt>Time remaining</dt><dd>${open?'<span class="up">0 — matured</span>':(it.days+" days")}</dd>
+     <dt>Current owner</dt><dd class="mono" style="font-size:10.5px">72hd…92nF</dd>
+     ${it.coupon?`<dt>Coupon accrued</dt><dd class="up">${it.fees.toFixed(2)} ◎</dd>`:""}
+    </dl>
+    <div class="msg ${open?"g":"w"}" style="margin-top:12px">
+     ${open?"<div><b>Redeemable right now.</b> Whoever holds this NFT can withdraw the underlying immediately — no waiting period, no approval, and no admin instruction exists that could block it.</div>"
+      :`<div><b>Locked until ${it.unlock}.</b> The NFT is still freely transferable today. Selling it transfers the claim, and the unlock date never resets, extends, or shortens.</div>`}</div>
+   </div></div>
+   <div class="panel"><div class="ph"><h3>Collectible vs underlying</h3></div><div class="pb">
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:9px">
+     <div style="background:var(--s2);border-radius:8px;padding:10px"><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">Redeems for</div><div style="font-size:17px;font-weight:650;margin-top:2px">${it.par.toFixed(2)} ◎</div></div>
+     <div style="background:var(--s2);border-radius:8px;padding:10px"><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">Listed at</div><div style="font-size:17px;font-weight:650;margin-top:2px">${it.price==null?"—":it.price.toFixed(2)+" ◎"}</div></div>
+     <div style="background:var(--s2);border-radius:8px;padding:10px"><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">Difference</div><div style="font-size:17px;font-weight:650;margin-top:2px">${devEl(it)}</div></div>
+    </div>
+    <div class="msg i" style="margin-top:11px"><div>The <b>redeems for</b> figure is the vault's on-chain obligation. The <b>listed at</b> figure is one seller's asking price. Only the first is guaranteed — rarity and artwork never change it.</div></div>
+   </div></div>
+   <div class="panel"><div class="ph"><h3>History</h3></div>
+    <div class="tw"><table><thead><tr><th>Event</th><th>Price</th><th>From</th><th>To</th><th class="r">When</th></tr></thead><tbody>
+    ${[["Listed",it.price,"72hd…92nF","—","2h"],["Transfer","—","4kQz…Lm2v","72hd…92nF","3d"],["Sale",it.last,"9vBn…Rt4s","4kQz…Lm2v","12d"],["Mint","—","—","9vBn…Rt4s","84d"]]
+     .map(e=>`<tr><td><b>${e[0]}</b></td><td>${typeof e[1]==="number"?sol(e[1]):'<span class="dim">—</span>'}</td>
+     <td class="mut mono" style="font-size:11px">${e[2]}</td><td class="mut mono" style="font-size:11px">${e[3]}</td><td class="r dim">${e[4]}</td></tr>`).join("")}
+    </tbody></table></div></div>
+  </div>
+ </div>`}};
+
+P.lock=()=>({rail:null,side:lockSide(),main:`
+ <div class="bar"><h2>Lock tokens</h2><span class="sp"><button class="ctl" data-go="lp">LP lock instead →</button></span></div>
+ <div class="pad" style="max-width:720px;display:flex;flex-direction:column;gap:16px">
+  <div class="panel"><div class="ph"><h3>1 · Choose a token</h3></div><div class="pb">
+   <label class="search" style="width:100%;margin-bottom:11px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/><path d="m20 20-3.2-3.2" stroke="currentColor" stroke-width="2"/></svg><input placeholder="Search name or paste mint address"></label>
+   <div style="display:flex;flex-direction:column;gap:7px">
+   ${TOKENS.map(t=>`<div class="tok" data-tok="${t.s}" role="button" tabindex="0" aria-pressed="${lockTok.s===t.s}">
+    <canvas data-s="1" data-kind="tok" data-hue="${t.hue}"></canvas>
+    <div class="w"><div class="n">${t.n} <span class="mut">${t.s}</span></div><div class="m">${t.mint.slice(0,30)}…</div></div>
+    <div style="text-align:right"><div style="font-size:12.5px;font-weight:600">${t.bal}</div><div class="dim" style="font-size:11px">balance</div></div>
+   </div>`).join("")}</div>
+   <div class="msg i" style="margin-top:11px"><div>Tokens are resolved by <b>mint address</b>, never by ticker. Two tokens can share a symbol; they can never share a mint.</div></div>
+  </div></div>
+  <div class="panel"><div class="ph"><h3>2 · Amount</h3><span class="sp dim" style="font-size:12px">Balance ${lockTok.bal} ${lockTok.s}</span></div><div class="pb">
+   <div style="display:flex;gap:9px;align-items:center">
+    <input class="inp mono" value="12,500,000" style="font-size:19px;font-weight:650">
+    <button class="ctl">25%</button><button class="ctl">50%</button><button class="ctl" aria-pressed="true">MAX</button></div>
+   <div class="dim" style="font-size:12px;margin-top:6px">≈ $481.25 at current price</div>
+  </div></div>
+  <div class="panel"><div class="ph"><h3>3 · Lock duration</h3></div><div class="pb">
+   <div class="pick">${[["0","None"],["1","30 days"],["3","90 days"],["6","6 months"],["12","12 months"],["24","24 months"]]
+    .map(d=>`<button data-dur="${d[0]}" aria-pressed="${lockDur==+d[0]}">${d[1]}<small>${d[0]==="0"?"instant":"maturity"}</small></button>`).join("")}</div>
+   <div style="display:flex;gap:9px;margin-top:11px;align-items:center;background:var(--s2);border-radius:9px;padding:11px 13px">
+    <div><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">Unlocks on</div>
+     <div style="font-size:15px;font-weight:650;margin-top:1px">${lockDur?"27 Nov 2027":"Immediately"}</div></div>
+    <div style="margin-left:auto;text-align:right"><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">Financial tier</div>
+     <div style="font-size:15px;font-weight:650;margin-top:1px">Diamond</div></div>
+   </div>
+   ${lockDur===0?'<div class="msg g" style="margin-top:11px"><div><b>Zero duration is valid.</b> The position is redeemable the instant it mints, and still receives a full rarity roll.</div></div>':""}
+   <div class="msg w" style="margin-top:11px"><div><b>This date is permanent.</b> Nobody can extend or shorten it afterwards — not another holder, and not Phew Run. There is no instruction in the program that can.</div></div>
+  </div></div>
+  <div class="panel"><div class="ph"><h3>4 · Collection &amp; rarity odds</h3><span class="sp st bl">Vault Apes</span></div><div class="pb">
+   <div style="display:flex;gap:11px;align-items:center">
+    <canvas data-s="412" data-c="vault-apes" data-b="Legendary" style="width:70px;height:70px;border-radius:9px;flex:none"></canvas>
+    <div><div style="font-weight:650">Vault Apes</div>
+     <div class="mut" style="font-size:12px;max-width:40ch">BONK positions mint into this universe. Your artwork is drawn after the transaction confirms.</div></div>
+   </div>
+   <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:12px">
+    ${[["Common","44.0"],["Rare","30.0"],["Epic","15.0"],["Legendary","9.5"],["Mythic","1.5"]].map((o,i)=>`
+    <div style="background:var(--s2);border-radius:7px;padding:8px 4px;text-align:center">
+     <div class="dim" style="font-size:10px;font-weight:650;text-transform:uppercase">${o[0]}</div>
+     <div class="mono" style="font-size:14px;font-weight:650;margin-top:2px;color:${["#8A93A1","#4A90D9","#9B6BFF","#E9B949","#FF66A8"][i]}">${o[1]}%</div></div>`).join("")}
+   </div>
+   <div class="msg i" style="margin-top:11px"><div>Odds are published on-chain and frozen before minting opens. Every tier keeps a non-zero chance at every band — and <b>rarity never changes what the position redeems for</b>.</div></div>
+  </div></div>
+ </div>`});
+
+P.lp=()=>({rail:null,side:lpSide(),main:`
+ <div class="bar"><h2>Lock an LP position</h2><span class="sp"><span class="st lk">V1.5 · under audit</span></span></div>
+ <div class="pad" style="max-width:720px;display:flex;flex-direction:column;gap:16px">
+  <div class="msg w"><div><b>Not live yet.</b> LP locking is specified and built but still in audit. The flow below is interactive so you can review it, but no LP position can be locked today.</div></div>
+  <div class="panel"><div class="ph"><h3>1 · Protocol</h3></div><div class="pb" style="display:flex;flex-direction:column;gap:7px">
+   ${[["Raydium CLMM","Concentrated liquidity · full-range only","Fees claimable while locked",1],
+      ["Raydium CPMM","Constant product","Principal only — no mid-lock fees",1],
+      ["Orca Whirlpools","Concentrated liquidity","Planned for V2",0],
+      ["Meteora DLMM","Dynamic bins","Not supported",0]]
+    .map(p=>`<div class="tok" aria-pressed="${p[3]&&p[0].includes("CLMM")}" style="${p[3]?"":"opacity:.45;cursor:not-allowed"}">
+    <canvas data-s="1" data-kind="tok" data-hue="${p[0].includes("Raydium")?200:280}"></canvas>
+    <div class="w"><div class="n">${p[0]}</div><div class="dim" style="font-size:11.5px">${p[1]}</div></div>
+    <span class="st ${p[2].startsWith("Fees")?"un":p[3]?"rd":"lk"}">${p[2]}</span></div>`).join("")}
+   <div class="msg i"><div>We only list protocols where Phew Run can actually custody the position and prove its behaviour. Anything else is marked unsupported rather than quietly failing later.</div></div>
+  </div></div>
+  <div class="panel"><div class="ph"><h3>2 · Your eligible positions</h3></div><div class="pb">
+   <div class="tok" aria-pressed="true"><canvas data-s="1" data-kind="tok" data-hue="150"></canvas>
+    <div class="w"><div class="n">SOL – USDC <span class="mut">0.04%</span></div><div class="dim" style="font-size:11.5px">Full range · in range · position NFT</div></div>
+    <div style="text-align:right"><div style="font-weight:650">18.42 ◎</div><div class="dim" style="font-size:11px">≈ $2,560</div></div></div>
+   <div class="msg w" style="margin-top:11px"><div><b>Full-range only in V1.5.</b> A concentrated position earns nothing while price sits outside its range, so a narrow-range lock can silently stop paying. We would rather refuse it than sell you a dead coupon.</div></div>
+  </div></div>
+ </div>`});
+
+P.portfolio=()=>{const un=MINE.filter(m=>m.state==="UNLOCKED"),lk=MINE.filter(m=>m.state==="LOCKED"),rd=MINE.filter(m=>m.state==="REDEEMED");
+ return{rail:null,side:sel?posSide():portSide(),main:`
+ <div class="bar"><h2>My positions</h2>
+  <span class="seg" style="margin-left:10px"><button aria-pressed="${view==="grid"}" data-view="grid">Grid</button><button aria-pressed="${view==="list"}" data-view="list">Table</button></span>
+  <span class="sp"><span class="dim" style="font-size:12.5px">Total par <b style="color:var(--fg)" class="mono">28.36</b><span class="sol"></span></span></span></div>
+ <div style="padding:14px 14px 0"><div style="display:flex;gap:9px;flex-wrap:wrap">
+  ${[["Par value held","28.36 ◎","what the vaults owe you",""],
+     ["Market value","26.11 ◎","−7.9% to par","up"],
+     ["Redeemable now","1.98 ◎","1 position","up"],
+     ["Next unlock","36d","Genesis #4790",""],
+     ["Coupon ready","0.40 ◎","CLMM position","up"]]
+   .map(k=>`<div style="flex:1;min-width:150px;background:var(--s1);border:1px solid var(--line);border-radius:9px;padding:11px 13px">
+   <div class="dim" style="font-size:10.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase">${k[0]}</div>
+   <div style="font-size:18px;font-weight:650;margin-top:2px" class="mono">${k[1]}</div>
+   <div class="${k[3]||"dim"}" style="font-size:11.5px;margin-top:1px">${k[2]}</div></div>`).join("")}
+ </div></div>
+ ${un.length?`<div class="pad" style="padding-bottom:0"><div class="msg g"><div style="flex:1"><b>${un.length} position ready to redeem.</b> Withdraw the underlying whenever you like — the lock has already expired.</div>
+  <button class="btn sm gr" data-go="redeem" style="flex:none">Redeem</button></div></div>`:""}
+ ${view==="list"?listTable(MINE):`
+ <div style="padding:14px">
+ ${[["Redeemable",un],["Locked",lk],["Redeemed",rd]].map(([t,l])=>l.length?`
+  <div style="margin-bottom:18px"><div style="display:flex;align-items:center;gap:9px;margin-bottom:9px">
+   <h3>${t}</h3><span class="cnt">${l.length}</span></div>
+   <div class="grid" style="padding:0">${l.map(card).join("")}</div></div>`:"").join("")}
+ </div>`}`}};
+
+P.position=()=>{const it=MINE.find(i=>i.seed===sel)||MINE[0],open=it.state==="UNLOCKED";
+ const pct=it.total?Math.max(0,Math.min(1,1-it.days/it.total)):1;
+ return{rail:null,side:posSide(),main:`
+ <div class="bar"><button class="ctl" data-go="portfolio">← My positions</button>
+  <span class="sp">${stEl(it.state)}${rrEl(it.band)}</span></div>
+ <div class="pad" style="display:grid;grid-template-columns:minmax(0,300px) 1fr;gap:18px;align-items:start">
+  <div><div style="border-radius:12px;overflow:hidden;border:1px solid var(--line)">
+   <canvas data-s="${it.seed}" data-c="${it.coll}" data-b="${it.band}" style="width:100%;aspect-ratio:1;display:block"></canvas></div>
+   <div class="mut" style="font-size:12px;margin-top:8px">${C(it.coll).n}</div>
+   <div style="font-weight:650;font-size:15px">${it.id}</div>
+   <button class="btn gh sm" style="width:100%;margin-top:9px" data-nft="${it.seed}">View NFT page</button></div>
+  <div style="display:flex;flex-direction:column;gap:12px">
+   ${open?`<div class="panel" style="border-color:var(--green)"><div class="pb" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+    <div style="flex:1;min-width:230px"><h2 style="color:var(--green)">Ready to redeem</h2>
+     <div class="mut" style="font-size:12.5px;margin-top:3px">Matured on ${it.unlock}. You hold the NFT, so the vault releases <b style="color:var(--fg)">${it.amt} ${it.tok.s}</b> to you on demand.</div></div>
+    <button class="btn gr" style="width:auto;padding:0 20px" data-go="redeem">Redeem now</button></div></div>`
+   :`<div class="panel"><div class="pb">
+    <div style="display:flex;gap:14px;align-items:baseline"><div><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">Unlocks in</div>
+     <div style="font-size:26px;font-weight:650;margin-top:1px" class="mono">${it.days} days</div></div>
+     <div style="margin-left:auto;text-align:right"><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">On</div>
+      <div style="font-size:15px;font-weight:650">${it.unlock}</div></div></div>
+    <div style="height:6px;background:var(--s3);border-radius:3px;margin-top:11px;overflow:hidden">
+     <div style="width:${Math.max(2,pct*100).toFixed(1)}%;height:100%;background:var(--amber)"></div></div>
+    <div class="dim" style="font-size:11.5px;margin-top:5px">${Math.round(pct*100)}% elapsed · opened ${it.made}</div>
+    <div class="msg i" style="margin-top:11px"><div>Locked, but <b>freely transferable right now</b>. A sale passes this exact maturity to the buyer — transferring never resets it.</div></div></div></div>`}
+   <div class="panel"><div class="ph"><h3>Position terms</h3><span class="sp st bl">On-chain</span></div><div class="pb"><dl class="kv">
+    <dt>Product</dt><dd>${it.type}</dd><dt>Token</dt><dd>${it.tok.n} (${it.tok.s})</dd>
+    <dt>Mint address</dt><dd class="mono" style="font-size:10.5px">${it.tok.mint}</dd>
+    <dt>Amount locked</dt><dd>${it.amt}</dd><dt>Par value</dt><dd>${it.par.toFixed(2)} ◎</dd>
+    <dt>Opened</dt><dd>${it.made}</dd><dt>Original unlock</dt><dd>${it.unlock}</dd>
+    <dt>Current owner</dt><dd class="mono" style="font-size:10.5px">72hd…92nF</dd>
+    <dt>Financial tier</dt><dd>${it.tier}</dd><dt>Collectible rarity</dt><dd>${it.band} · rank ${it.rank}</dd>
+    ${it.coupon?`<dt>Coupon accrued</dt><dd class="up">${it.fees.toFixed(2)} ◎</dd>`:""}
+    ${it.red?`<dt>Redeemed on</dt><dd>${it.red}</dd>`:""}</dl>
+    ${it.coupon?`<button class="btn gr sm" style="margin-top:12px" data-act="claim">Claim ${it.fees.toFixed(2)} ◎ coupon</button>`:""}
+   </div></div>
+   <div class="panel"><div class="ph"><h3>Your rights</h3></div><div class="pb"><dl class="kv">
+    <dt>Transfer or sell</dt><dd class="up">Any time, locked or not</dd>
+    <dt>Redeem underlying</dt><dd class="${open?"up":""}" style="${open?"":"color:var(--amber)"}">${open?"Available now":"At maturity"}</dd>
+    <dt>Does a transfer reset the clock?</dt><dd class="up">Never</dd>
+    <dt>Can an admin block redemption?</dt><dd class="up">No such instruction exists</dd>
+    <dt>Can rarity change the payout?</dt><dd class="up">No — it is cosmetic</dd></dl></div></div>
+   <div class="panel"><div class="ph"><h3>Transaction history</h3></div>
+    <div class="tw"><table><thead><tr><th>Event</th><th>Detail</th><th>Signature</th><th class="r">When</th></tr></thead><tbody>
+    ${[["Lock created",it.amt+" "+it.tok.s,"5Kd9…1a22",it.made],["NFT minted",it.band+" pulled","5Kd9…1a23",it.made],
+       ["Reveal","VRF fulfilled","5Kd9…4f81",it.made],open?["Matured","now redeemable","—",it.unlock]:null].filter(Boolean)
+     .map(e=>`<tr><td><b>${e[0]}</b></td><td class="mut">${e[1]}</td><td class="mono dim" style="font-size:11px">${e[2]}</td><td class="r dim">${e[3]}</td></tr>`).join("")}
+    </tbody></table></div></div>
+  </div>
+ </div>`}};
+
+P.redeem=()=>{const it=MINE.find(i=>i.state==="UNLOCKED");
+ return{rail:null,side:redeemSide(it),main:`
+ <div class="bar"><button class="ctl" data-go="portfolio">← My positions</button><h2 style="margin-left:6px">Redeem</h2></div>
+ <div class="pad" style="max-width:660px;display:flex;flex-direction:column;gap:14px">
+  <div class="panel" style="border-color:var(--green)"><div class="pb" style="display:flex;gap:14px;align-items:center">
+   <canvas data-s="${it.seed}" data-c="${it.coll}" data-b="${it.band}" style="width:72px;height:72px;border-radius:10px;flex:none"></canvas>
+   <div style="flex:1"><div class="mut" style="font-size:12px">${C(it.coll).n}</div>
+    <div style="font-weight:650;font-size:16px">${it.id}</div>
+    <div style="display:flex;gap:6px;margin-top:5px">${stEl(it.state)}${rrEl(it.band)}</div></div>
+   <div style="text-align:right"><div class="dim" style="font-size:10.5px;font-weight:650;text-transform:uppercase">You receive</div>
+    <div style="font-size:19px;font-weight:650;margin-top:1px">${it.amt}</div><div class="mut">${it.tok.s}</div></div>
+  </div></div>
+  <div class="panel"><div class="ph"><h3>What happens</h3></div><div class="pb">
+   <div style="display:flex;flex-direction:column;gap:11px">
+   ${[["1","Transaction one moves your funds","The vault sends "+it.amt+" "+it.tok.s+" to your wallet and marks the position redeemed on-chain. This is the only step that touches money."],
+      ["2","Transaction two updates the collectible","Cosmetic only. If it fails or is delayed, your funds have already arrived — you simply retry this step."]]
+    .map(s=>`<div style="display:flex;gap:11px"><span style="width:22px;height:22px;border-radius:50%;background:var(--s3);display:grid;place-items:center;font-size:11.5px;font-weight:700;flex:none">${s[0]}</span>
+     <div><div style="font-weight:600;font-size:13px">${s[1]}</div><div class="mut" style="font-size:12px;margin-top:1px">${s[2]}</div></div></div>`).join("")}</div>
+   <div class="msg g" style="margin-top:12px"><div>Splitting it this way means <b>no artwork or metadata problem can ever block a withdrawal</b>.</div></div>
+  </div></div>
+  <div class="panel"><div class="ph"><h3>Keep or burn the collectible?</h3></div><div class="pb">
+   <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px">
+    <button class="tok" aria-pressed="true" style="flex-direction:column;align-items:flex-start;text-align:left">
+     <div class="n">Burn it</div><div class="dim" style="font-size:11.5px">Destroys the NFT and refunds 0.00204 ◎ of account rent to you. Nothing can be mistaken for a live claim afterwards.</div></button>
+    <button class="tok" style="flex-direction:column;align-items:flex-start;text-align:left">
+     <div class="n">Keep it, marked</div><div class="dim" style="font-size:11.5px">Keeps the artwork, permanently stamped <b>Redeemed</b> on-chain. Still transferable — no rent refund.</div></button>
+   </div></div></div>
+ </div>`}};
+
+P.activity=()=>({rail:null,side:null,main:`
+ <div class="bar"><h2>Activity</h2>
+  <span class="seg" style="margin-left:10px"><button aria-pressed="true">All</button><button>Sales</button><button>Locks</button><button>Redemptions</button><button>Transfers</button></span>
+  <span class="sp"><span class="st un"><i style="background:var(--green)"></i>Live</span></span></div>
+ <div class="tw"><table><thead><tr><th style="width:34%">Event</th><th>Item</th><th class="r">Price</th><th>Wallet</th><th>Signature</th><th class="r">Age</th></tr></thead><tbody>
+ ${ACT.map((a,i)=>`<tr><td><div class="cel">
+   <span style="width:24px;height:24px;border-radius:6px;background:color-mix(in srgb,${AC[a[0]]} 18%,transparent);display:grid;place-items:center;flex:none">
+    <span style="width:7px;height:7px;border-radius:2px;background:${AC[a[0]]}"></span></span>
+   <b>${a[1]}</b></div></td>
+  <td class="mut">${a[2]}</td><td class="r">${a[3]==="—"?'<span class="dim">—</span>':sol(+a[3])}</td>
+  <td class="mono mut" style="font-size:11px">${a[5]}</td>
+  <td class="mono dim" style="font-size:11px">5Kd9…${1000+i*731}</td><td class="r dim">${a[6]}</td></tr>`).join("")}
+ </tbody></table></div>`});
+
+P.profile=()=>({rail:null,side:null,main:`
+ <div class="bar"><h2>Profile &amp; settings</h2></div>
+ <div class="pad" style="max-width:760px;display:grid;grid-template-columns:1fr 1fr;gap:14px">
+  <div class="panel" style="grid-column:1/-1"><div class="pb" style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+   <canvas data-s="412" data-c="vault-apes" data-b="Mythic" style="width:60px;height:60px;border-radius:12px;flex:none"></canvas>
+   <div style="flex:1;min-width:200px"><div style="font-weight:650;font-size:16px" class="mono">72hd…92nF</div>
+    <div class="dim mono" style="font-size:11px">72hdNDh3kP1xJq8vYzR4mTbL5cWfA9sE2gUnQpXv92nF</div></div>
+   <div class="stats"><div><div class="l">Positions</div><div class="v mono">5</div></div>
+    <div><div class="l">Par held</div><div class="v mono">28.36 ◎</div></div>
+    <div><div class="l">Since</div><div class="v">Feb 2026</div></div></div>
+  </div></div>
+  <div class="panel"><div class="ph"><h3>Connection</h3></div><div class="pb"><dl class="kv">
+   <dt>Wallet</dt><dd>Phantom</dd><dt>Cluster</dt><dd>mainnet-beta</dd>
+   <dt>RPC</dt><dd>Helius → Triton</dd><dt>Last verified slot</dt><dd class="mono">312,884,019</dd></dl>
+   <button class="btn gh sm" style="margin-top:11px">Disconnect</button></div></div>
+  <div class="panel"><div class="ph"><h3>Defaults</h3></div><div class="pb">
+   <div class="fld"><span class="lb">Default view</span><span class="seg"><button aria-pressed="true">Grid</button><button>Table</button></span></div>
+   <div class="fld"><span class="lb">On redemption</span><span class="seg"><button aria-pressed="true">Burn NFT</button><button>Keep marked</button></span></div>
+   <div class="fld" style="margin:0"><span class="lb">Price display</span><span class="seg"><button aria-pressed="true">vs par</button><button>Absolute</button></span></div>
+  </div></div>
+  <div class="panel" style="grid-column:1/-1"><div class="ph"><h3>Notifications</h3></div><div class="pb">
+   ${[["A position matures",1],["A holding lists below par",1],["Coupon passes 0.5 ◎",1],["Offer received on my listing",0],["A collection I hold moves 10%",0]]
+    .map(n=>`<label style="display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px;border-bottom:1px solid var(--line)">
+     <input type="checkbox" ${n[1]?"checked":""} style="accent-color:var(--blue);width:15px;height:15px">${n[0]}</label>`).join("")}
+  </div></div>
+ </div>`});
+
+/* ════════ contextual sidebars ════════ */
+function bagPanel(){
+ const items=ITEMS.filter(i=>bag.includes(i.id+i.seed));
+ const tot=items.reduce((a,b)=>a+b.price,0);
+ const par=items.reduce((a,b)=>a+b.par,0);
+ return `<header><h2>Bag</h2><span class="cnt">${items.length} / 30</span>
+  ${items.length?'<button class="lk" data-clear>Clear</button>':""}</header>
+ <div class="tabs">${["Buy","Sweep","Sell"].map(t=>`<button data-tab="${t}" aria-pressed="${tab===t}">${t}</button>`).join("")}</div>
+ <div class="sbody">
+  ${items.length?items.map(i=>`<div class="li">
+   <canvas data-s="${i.seed}" data-c="${i.coll}" data-b="${i.band}"></canvas>
+   <div class="w"><div class="n">${C(i.coll).n.split(" ")[0]} ${i.id}</div><div class="c">${C(i.coll).n}</div></div>
+   <div class="pr"><b>${i.price.toFixed(2)} ◎</b><small>${usd(i.price)}</small></div>
+   <button class="x" data-rm="${i.id+i.seed}">✕</button></div>`).join("")
+  :`<div style="padding:34px 6px;text-align:center" class="dim">
+    <div style="font-size:13px;font-weight:600;color:var(--fg2)">Your bag is empty</div>
+    <div style="font-size:12px;margin-top:4px">Select items from the grid to buy them together in one transaction.</div></div>`}
+  ${items.length?`<div class="msg i" style="margin-top:12px"><div>These positions redeem for <b>${par.toFixed(2)} ◎</b> in total. You are paying <b>${tot.toFixed(2)} ◎</b> — a ${((tot/par-1)*100).toFixed(1)}% ${tot<par?"discount":"premium"} to par.</div></div>`:""}
+ </div>
+ <div class="sfoot">
+  <div style="display:flex;align-items:baseline;margin-bottom:4px"><span class="mut" style="font-size:12.5px">Combined par</span>
+   <span style="margin-left:auto;font-size:12.5px" class="mono">${par.toFixed(2)} ◎</span></div>
+  <div style="display:flex;align-items:baseline;margin-bottom:11px"><span style="font-weight:600">Your total</span>
+   <span style="margin-left:auto;text-align:right"><b style="font-size:15px">${tot.toFixed(2)} ◎</b>
+   <div class="dim" style="font-size:11.5px">${usd(tot)}</div></span></div>
+  <button class="btn" ${items.length?"":"disabled"} data-act="buy">${items.length?"Buy Now":"Select items"}</button>
+  <div class="dim" style="font-size:11.5px;text-align:center;margin-top:8px">Available balance 400.00 ◎ · fee 1.5%</div>
+ </div>`;
+}
+function nftSide(it){const open=it.state==="UNLOCKED";
+ return `<header><h2>${it.price==null?"Not listed":"Buy"}</h2><span class="sp"></span></header>
+ <div class="sbody">
+  <div class="li" style="padding-bottom:12px;border-bottom:1px solid var(--line)">
+   <canvas data-s="${it.seed}" data-c="${it.coll}" data-b="${it.band}"></canvas>
+   <div class="w"><div class="n">${it.id}</div><div class="c">${C(it.coll).n}</div></div>
+   <div class="pr"><b>${it.price==null?"—":it.price.toFixed(2)+" ◎"}</b><small>${usd(it.price)}</small></div></div>
+  <dl class="kv tight" style="margin-top:10px">
+   <dt>Redeems for</dt><dd>${it.par.toFixed(2)} ◎</dd>
+   <dt>Listed at</dt><dd>${it.price==null?"—":it.price.toFixed(2)+" ◎"}</dd>
+   <dt>vs par</dt><dd>${devEl(it)}</dd>
+   <dt>Unlocks</dt><dd>${open?'<span class="up">now</span>':it.days+"d"}</dd>
+   <dt>Marketplace fee</dt><dd>1.5%</dd>
+   <dt>Creator royalty</dt><dd>2.5%</dd></dl>
+  <div class="msg ${open?"g":"i"}" style="margin-top:12px"><div>${open
+   ?"Buying this gives you an <b>immediately redeemable</b> position — you can withdraw the underlying straight after the purchase confirms."
+   :"You are buying the claim, not the tokens. They unlock on the original date, which this sale does not change."}</div></div>
+  <div class="msg w" style="margin-top:9px"><div>Listings on third-party marketplaces can go stale. Phew Run settles from escrow and re-reads chain state first.</div></div>
+ </div>
+ <div class="sfoot">
+  <div style="display:flex;align-items:baseline;margin-bottom:11px"><span style="font-weight:600">Total</span>
+   <span style="margin-left:auto;text-align:right"><b style="font-size:15px">${it.price==null?"—":(it.price*1.015).toFixed(2)+" ◎"}</b>
+    <div class="dim" style="font-size:11.5px">${usd(it.price?it.price*1.015:null)}</div></span></div>
+  <button class="btn" ${it.price==null?"disabled":""} data-act="buy">${it.price==null?"Not for sale":"Buy now"}</button>
+  <button class="btn gh" style="margin-top:8px" data-act="offer">Make an offer</button>
+ </div>`}
+function lockSide(){return `<header><h2>Summary</h2><span class="cnt">Step 4 of 4</span></header>
+ <div class="sbody">
+  <div class="li" style="padding-bottom:12px;border-bottom:1px solid var(--line)">
+   <canvas data-s="1" data-kind="tok" data-hue="${lockTok.hue}" style="width:38px;height:38px;border-radius:50%"></canvas>
+   <div class="w"><div class="n">${lockTok.n}</div><div class="c mono" style="font-size:10.5px">${lockTok.mint.slice(0,18)}…</div></div></div>
+  <dl class="kv tight" style="margin-top:10px">
+   <dt>You deposit</dt><dd>12,500,000</dd>
+   <dt>You redeem</dt><dd class="up">12,500,000</dd>
+   <dt>Unlocks</dt><dd>${lockDur?"27 Nov 2027":"Immediately"}</dd>
+   <dt>Financial tier</dt><dd>Diamond</dd>
+   <dt>Collection</dt><dd>Vault Apes</dd></dl>
+  <div style="height:1px;background:var(--line);margin:11px 0"></div>
+  <dl class="kv tight">
+   <dt>Creation fee</dt><dd>0.080 ◎</dd>
+   <dt>NFT mint + rent</dt><dd>0.007 ◎</dd>
+   <dt>Network fee</dt><dd>0.00001 ◎</dd>
+   <dt>Redemption fee</dt><dd class="up">None</dd></dl>
+  <div class="msg g" style="margin-top:12px"><div>Fees are paid in SOL and <b>never taken from your deposit</b>. The amount you lock is exactly the amount you get back.</div></div>
+ </div>
+ <div class="sfoot">
+  <div style="display:flex;align-items:baseline;margin-bottom:11px"><span style="font-weight:600">Total cost</span>
+   <span style="margin-left:auto;text-align:right"><b style="font-size:15px">0.087 ◎</b><div class="dim" style="font-size:11.5px">${usd(.087)}</div></span></div>
+  <button class="btn" data-act="sign">Lock tokens</button>
+  <div class="dim" style="font-size:11.5px;text-align:center;margin-top:8px">You will be asked to sign once</div>
+ </div>`}
+function lpSide(){return `<header><h2>Summary</h2><span class="st lk">V1.5</span></header>
+ <div class="sbody">
+  <div class="li" style="padding-bottom:12px;border-bottom:1px solid var(--line)">
+   <canvas data-s="1" data-kind="tok" data-hue="150" style="width:38px;height:38px;border-radius:50%"></canvas>
+   <div class="w"><div class="n">SOL – USDC</div><div class="c">Raydium CLMM · full range</div></div></div>
+  <dl class="kv tight" style="margin-top:10px">
+   <dt>Position value</dt><dd>18.42 ◎</dd><dt>Range</dt><dd>Full</dd>
+   <dt>Currently in range</dt><dd class="up">Yes</dd><dt>Coupon</dt><dd class="up">Claimable while locked</dd>
+   <dt>Lock</dt><dd>12 months</dd></dl>
+  <div class="msg w" style="margin-top:12px"><div><b>Impermanent loss still applies.</b> Locking protects the position from withdrawal, not from price movement in the pair.</div></div>
+ </div>
+ <div class="sfoot"><button class="btn" disabled>Available in V1.5</button>
+  <div class="dim" style="font-size:11.5px;text-align:center;margin-top:8px">Pending audit completion</div></div>`}
+function portSide(){return `<header><h2>Upcoming unlocks</h2></header>
+ <div class="sbody">
+  ${MINE.filter(m=>m.state!=="REDEEMED").sort((a,b)=>a.days-b.days).map(m=>`
+   <div class="li"><canvas data-s="${m.seed}" data-c="${m.coll}" data-b="${m.band}"></canvas>
+    <div class="w"><div class="n">${m.id}</div><div class="c">${m.tok.s} · ${m.amt.length>14?m.amt.slice(0,13)+"…":m.amt}</div>
+     <div style="height:3px;background:var(--s3);border-radius:2px;margin-top:4px">
+      <div style="width:${Math.max(3,(1-m.days/m.total)*100).toFixed(0)}%;height:100%;background:${m.days?"var(--amber)":"var(--green)"};border-radius:2px"></div></div></div>
+    <div class="pr"><b class="${m.days?"":"up"}">${m.days?m.days+"d":"Now"}</b><small>${m.par.toFixed(2)} ◎</small></div></div>`).join("")}
+  <div class="msg i" style="margin-top:12px"><div>Select any position to see its actions here.</div></div>
+ </div>
+ <div class="sfoot"><button class="btn" data-go="lock">Lock more tokens</button></div>`}
+function posSide(){const it=MINE.find(i=>i.seed===sel)||MINE[0],open=it.state==="UNLOCKED";
+ return `<header><h2>Actions</h2><span class="sp">${stEl(it.state)}</span></header>
+ <div class="sbody">
+  <div class="li" style="padding-bottom:12px;border-bottom:1px solid var(--line)">
+   <canvas data-s="${it.seed}" data-c="${it.coll}" data-b="${it.band}"></canvas>
+   <div class="w"><div class="n">${it.id}</div><div class="c">${C(it.coll).n}</div></div>
+   <div class="pr"><b>${it.par.toFixed(2)} ◎</b><small>par</small></div></div>
+  <dl class="kv tight" style="margin-top:10px">
+   <dt>Status</dt><dd>${open?'<span class="up">Redeemable</span>':it.state==="REDEEMED"?"Redeemed":"Locked "+it.days+"d"}</dd>
+   <dt>Underlying</dt><dd>${it.amt}</dd>
+   <dt>Market value</dt><dd>${it.price==null?"—":it.price.toFixed(2)+" ◎"}</dd>
+   <dt>vs par</dt><dd>${devEl(it)}</dd></dl>
+ </div>
+ <div class="sfoot" style="display:flex;flex-direction:column;gap:8px">
+  ${open?'<button class="btn gr" data-go="redeem">Redeem now</button>':`<button class="btn" disabled>Locked for ${it.days}d</button>`}
+  ${it.coupon?`<button class="btn gh" data-act="claim">Claim ${it.fees.toFixed(2)} ◎ coupon</button>`:""}
+  <button class="btn gh" data-act="list">List for sale</button>
+  <button class="btn gh" data-act="xfer">Transfer</button>
+ </div>`}
+function redeemSide(it){return `<header><h2>Confirm</h2></header>
+ <div class="sbody">
+  <dl class="kv tight">
+   <dt>You receive</dt><dd class="up">${it.amt} ${it.tok.s}</dd>
+   <dt>Par value</dt><dd>${it.par.toFixed(2)} ◎</dd>
+   <dt>Redemption fee</dt><dd class="up">None</dd>
+   <dt>Network fee</dt><dd>0.00001 ◎</dd>
+   <dt>Rent refunded</dt><dd class="up">+0.00204 ◎</dd>
+   <dt>Collectible</dt><dd>Burn</dd></dl>
+  <div style="height:1px;background:var(--line);margin:11px 0"></div>
+  <div class="dim" style="font-size:11.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase">Destination</div>
+  <div class="mono" style="font-size:11.5px;margin-top:4px;word-break:break-all">72hdNDh3kP1xJq8vYzR4mTbL5cWfA9sE2gUnQpXv92nF</div>
+  <div class="msg g" style="margin-top:12px"><div>Nobody can stop this. There is no pause switch and no admin authority on the redeem instruction.</div></div>
+ </div>
+ <div class="sfoot"><button class="btn gr" data-act="redeem">Redeem ${it.amt} ${it.tok.s}</button>
+  <div class="dim" style="font-size:11.5px;text-align:center;margin-top:8px">Two signatures · funds move on the first</div></div>`}
+
+/* ════════ states ════════ */
+const vLoad=()=>`<div class="bar"><div class="sk" style="width:150px;height:18px"></div></div>
+ <div class="grid">${Array.from({length:18},()=>`<div><div class="sk" style="aspect-ratio:1;border-radius:7px"></div>
+  <div class="sk" style="width:48%;height:11px;margin-top:9px"></div><div class="sk" style="width:66%;height:14px;margin-top:6px"></div></div>`).join("")}</div>`;
+const vEmpty=()=>`<div class="bar"><h2>Explore</h2></div>${emptyBox()}`;
+const vErr=()=>`<div class="bar"><h2>Explore</h2></div><div class="pad">
+ <div class="msg e"><div style="flex:1"><b>Can't reach Solana right now.</b>
+  <div style="margin-top:4px">Helius and Triton both timed out. Your positions are safe — this only affects what we can display. Retrying automatically in 5s.</div>
+  <button class="btn sm gh" style="margin-top:10px">Retry now</button></div></div>
+ <div class="dim" style="font-size:12px;margin-top:11px">Showing last verified state · slot 312,883,004 · 2 minutes ago. Redemption is unaffected because it reads the chain directly at signing time.</div></div>`;
+const vPend=()=>`<div class="bar"><h2>Explore</h2><span class="sp st lk"><span class="spin" style="border-top-color:var(--amber)"></span>1 pending</span></div>
+ <div class="pad" style="padding-bottom:0"><div class="msg w"><div style="flex:1"><b>Confirming your transaction</b>
+  <div style="margin-top:3px">Signed and submitted. You can keep browsing — this completes on-chain either way.</div>
+  <div style="height:4px;background:var(--s3);border-radius:2px;margin-top:9px;overflow:hidden"><div style="width:62%;height:100%;background:var(--amber)"></div></div></div>
+  <span class="mono dim" style="font-size:11px;flex:none">5Kd9…84f2</span></div></div>
+ ${gridOf(itemsFor(null).slice(0,18))}`;
+
+/* ════════ render ════════ */
+function render(){
+ $("#tnav").innerHTML=NAV.map(([k,l])=>`<button data-go="${k}" ${page===k||(k==="collections"&&page==="collection")?'aria-current="page"':""}>${l}</button>`).join("");
+ let out;
+ if(state!=="ready"){
+  out={rail:null,side:null,main:state==="loading"?vLoad():state==="empty"?vEmpty():state==="error"?vErr():vPend()};
+ } else out=(P[page]||P.explore)();
+ $("#main").innerHTML=out.main;
+ const r=$("#rail");r.innerHTML=out.rail||"";r.classList.toggle("hide",!out.rail);
+ const s=$("#side");s.innerHTML=out.side||"";s.classList.toggle("hide",!out.side);
+ const bs=$("#bsheet");
+ if(out.side&&(bag.length||["lock","redeem","position","nft"].includes(page))){
+  bs.hidden=false;
+  const tot=ITEMS.filter(i=>bag.includes(i.id+i.seed)).reduce((a,b)=>a+b.price,0);
+  bs.innerHTML=`<div style="flex:1"><div class="dim" style="font-size:11px;font-weight:650;text-transform:uppercase">${bag.length?bag.length+" selected":"Summary"}</div>
+   <div style="font-weight:650;font-size:15px">${bag.length?tot.toFixed(2)+" ◎":"Review and sign"}</div></div>
+   <button class="btn" style="width:auto;padding:0 20px" data-act="${bag.length?"buy":"sign"}">${bag.length?"Buy now":"Continue"}</button>`;
+ } else bs.hidden=true;
+ paint();
+ tokLabels();
+}
+function tokLabels(){document.querySelectorAll('canvas[data-kind="tok"]').forEach(cv=>{
+ const x=cv.getContext("2d"),W=cv.clientWidth;
+ x.fillStyle="rgba(255,255,255,.95)";x.font=`700 ${W*.4}px system-ui`;x.textAlign="center";x.textBaseline="middle";})}
+
+function toast(m,k){const t=document.createElement("div");t.className="tst "+(k||"");t.innerHTML=m;$("#toast").append(t);
+ setTimeout(()=>{t.style.transition="opacity .3s,transform .3s";t.style.opacity=0;t.style.transform="translateX(10px)";setTimeout(()=>t.remove(),320)},3400)}
+
+document.addEventListener("click",e=>{
+ const t=e.target;
+ if(t.closest("[data-close]")||t.classList.contains("ovm")){$("#ov").innerHTML="";return}
+ const lv=t.closest("[data-live]");if(lv){liveTab=lv.dataset.live;render();return}
+ const so=t.closest("[data-sort]");if(so){const k=so.dataset.sort;
+  mSort = mSort.k===k ? {k,d:-mSort.d} : {k,d:-1}; render(); return}
+ if(t.closest("#brand")){page="home";sel=null;state="ready";syncS();render();$("#main").scrollTop=0;return}
+ const g=t.closest("[data-go]");if(g){page=g.dataset.go;sel=null;state="ready";syncS();render();$("#main").scrollTop=0;return}
+ const co=t.closest("[data-collopen]");if(co){selColl=co.dataset.collopen;page="collection";railFil.band=null;render();$("#main").scrollTop=0;return}
+ const cl=t.closest("[data-coll]");if(cl){selColl=cl.dataset.coll;page="collection";render();$("#main").scrollTop=0;return}
+ const bd=t.closest("[data-band]");if(bd){railFil.band=railFil.band===bd.dataset.band?null:bd.dataset.band;render();return}
+ const vw=t.closest("[data-view]");if(vw){view=vw.dataset.view;render();return}
+ const tb=t.closest("[data-tab]");if(tb){tab=tb.dataset.tab;render();return}
+ const tk=t.closest("[data-tok]");if(tk){lockTok=TOKENS.find(x=>x.s===tk.dataset.tok);render();return}
+ const du=t.closest("[data-dur]");if(du){lockDur=+du.dataset.dur;render();return}
+ const nf=t.closest("[data-nft]");if(nf){sel=+nf.dataset.nft;page="nft";render();$("#main").scrollTop=0;return}
+ const rm=t.closest("[data-rm]");if(rm){bag=bag.filter(b=>b!==rm.dataset.rm);render();return}
+ if(t.closest("[data-clear]")){bag=[];render();return}
+ if(t.closest("#sweep")){bag=ITEMS.filter(i=>i.price<i.par).slice(0,5).map(i=>i.id+i.seed);render();
+  toast("<b>Swept 5 items below par</b><br>Review the bag before buying");return}
+ // The select toggle is its own hit target, so clicking the card itself always
+ // opens the item rather than silently adding it to the bag.
+ const pk=t.closest("[data-pick]");
+ if(pk){const seed=+pk.dataset.pick;const o=[...MINE,...ITEMS].find(x=>x.seed===seed);
+  if(o){const key=o.id+o.seed;
+   bag.includes(key)?bag=bag.filter(b=>b!==key):bag.push(key);
+   render();}
+  return}
+ const it=t.closest("[data-item]");
+ if(it){const seed=+it.dataset.item;const o=[...MINE,...ITEMS].find(x=>x.seed===seed);
+  if(!o)return;
+  // Your own holdings open the position view; everything else opens the NFT page.
+  sel=seed; page=MINE.includes(o)?"position":"nft";
+  state="ready";syncS();render();$("#main").scrollTop=0;return}
+ const sg=t.closest("#segS button");if(sg){state=sg.dataset.s;syncS();render();return}
+ if(t.closest("#wbtn")){$("#ov").innerHTML=`<div class="ovm" data-close><div class="bx" onclick="event.stopPropagation()">
+  <div style="padding:18px 18px 14px"><h2>Connect a wallet</h2>
+   <div class="mut" style="font-size:12.5px;margin-top:4px">Phew Run never asks for a seed phrase and cannot move anything without a signature you approve.</div></div>
+  ${[["PH","Phantom","Detected"],["SF","Solflare",""],["BP","Backpack",""],["LG","Ledger","Hardware"]]
+   .map(w=>`<button class="wrow" data-close><span class="wi">${w[0]}</span><span style="flex:1;font-weight:600">${w[1]}</span><span class="dim" style="font-size:11.5px">${w[2]}</span></button>`).join("")}
+  <div style="padding:12px 18px;border-top:1px solid var(--line)" class="dim">Prototype — nothing will actually connect.</div></div></div>`;return}
+ const ac=t.closest("[data-act]");if(ac){const k=ac.dataset.act;
+  if(k==="buy"){const n=bag.length;bag=[];state="pending";syncS();render();
+   toast("<b>Purchase submitted</b><br>"+n+" item"+(n===1?"":"s")+" · awaiting confirmation","p");
+   setTimeout(()=>{state="ready";syncS();render();toast("<b>Purchase confirmed</b><br>Positions added to your portfolio")},2400)}
+  if(k==="sign"){state="pending";syncS();render();toast("<b>Transaction submitted</b><br>Awaiting confirmation","p");
+   setTimeout(()=>{state="ready";page="portfolio";render();toast("<b>Lock created</b><br>Vault Apes #4102 minted · Legendary")},2600)}
+  if(k==="redeem"){toast("<b>Funds received</b><br>4,200 JUP sent to your wallet");
+   setTimeout(()=>toast("<b>Collectible burned</b><br>Rent refunded · +0.00204 ◎"),1500)}
+  if(k==="claim")toast("<b>Coupon claimed</b><br>0.40 ◎ received");
+  if(k==="list")toast("<b>Listing prepared</b><br>Prototype — no transaction sent","p");
+  if(k==="offer")toast("<b>Offer sheet</b><br>Prototype — no transaction sent","p");
+  if(k==="xfer")toast("<b>Transfer sheet</b><br>Prototype — no transaction sent","p");
+  return}
+});
+document.addEventListener("keydown",e=>{
+ if(e.key==="Escape"){$("#ov").innerHTML="";return}
+ if(e.key==="/"&&e.target!==$("#q")){e.preventDefault();$("#q").focus()}
+ if(e.key==="Enter"&&e.target.dataset?.item)e.target.click();
+});
+const syncS=()=>document.querySelectorAll("#segS button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===state));
+$("#tM").onclick=e=>{document.body.classList.toggle("mob");e.target.setAttribute("aria-pressed",document.body.classList.contains("mob"));render()};
+$("#tS").onclick=e=>{const b=$("#sbar");b.hidden=!b.hidden;e.target.setAttribute("aria-pressed",!b.hidden)};
+$("#tT").onclick=()=>{const r=document.documentElement,c=r.dataset.theme||(matchMedia("(prefers-color-scheme:light)").matches?"light":"dark");
+ r.dataset.theme=c==="dark"?"light":"dark";render()};
+$("#q").addEventListener("input",e=>{if(e.target.value.length>2)toast("<b>Search</b><br>Prototype — results are not wired","p")});
+addEventListener("resize",()=>{clearTimeout(window._t);window._t=setTimeout(paint,160)});
+/* wallet avatar */
+{const cv=document.createElement("canvas");cv.width=cv.height=38;const x=cv.getContext("2d");
+ const g=x.createLinearGradient(0,0,38,38);g.addColorStop(0,"#2F7BFF");g.addColorStop(1,"#9B6BFF");
+ x.fillStyle=g;x.fillRect(0,0,38,38);$("#wava").style.background=`url(${cv.toDataURL()}) center/cover`}
+render();
+</script>

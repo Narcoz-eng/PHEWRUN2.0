@@ -1,0 +1,169 @@
+name: verify
+
+# Linux CI is the authoritative test environment. The Windows dev box cannot
+# run solana-test-validator (OS error 1314, symlink privilege) and has no
+# Docker or Postgres, so anything that needs a real cluster or database is
+# proven here.
+#
+# Every job fails loudly. Nothing is allowed to pass by skipping.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  SOLANA_VERSION: "3.1.14"
+  ANCHOR_VERSION: "0.31.2"
+  MPL_CORE_ID: "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"
+
+jobs:
+  # ── pure TypeScript: domain + ingest. No external services needed. ──────
+  backend-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+        working-directory: backend
+      - name: structural invariant guards
+        run: npm run guard
+        working-directory: backend
+      - name: typecheck
+        run: npm run typecheck
+        working-directory: backend
+      - name: unit tests
+        run: npm test
+        working-directory: backend
+
+  # ── on-chain program: build + the SBF stack gate, incl. its negative test ──
+  program:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: [~/.cargo/registry, ~/.cargo/git, target, ~/.cache/solana]
+          key: ${{ runner.os }}-sbf-${{ hashFiles('**/Cargo.lock') }}
+      - name: install solana toolchain
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v${SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: build (release/SBF — the exact deployable configuration)
+        run: cargo build-sbf
+
+      # The toolchain prints "Error: ... Stack offset ..." and still exits 0.
+      # This converts that into a build failure when the symbol is reachable.
+      - name: SBF stack gate (positive)
+        run: bash scripts/check-sbf.sh
+
+      # Proves the gate can actually fail. A gate that has never failed is
+      # indistinguishable from one that cannot. Runs in an isolated copy so
+      # the working tree is never left modified.
+      - name: SBF stack gate (negative — must FAIL)
+        run: |
+          cp programs/phew-lock/src/lib.rs /tmp/lib.rs.orig
+          python3 - <<'PY'
+          p='programs/phew-lock/src/lib.rs'
+          s=open(p).read()
+          for a,b in [
+            ("pub config: Box<Account<'info, GlobalConfig>>,","pub config: Account<'info, GlobalConfig>,"),
+            ("pub position: Box<Account<'info, LockPosition>>,","pub position: Account<'info, LockPosition>,"),
+            ("pub mint: Box<InterfaceAccount<'info, Mint>>,","pub mint: InterfaceAccount<'info, Mint>,"),
+            ("pub depositor_ata: Box<InterfaceAccount<'info, TokenAccount>>,","pub depositor_ata: InterfaceAccount<'info, TokenAccount>,"),
+            ("pub vault: Box<InterfaceAccount<'info, TokenAccount>>,","pub vault: InterfaceAccount<'info, TokenAccount>,"),
+            ("pub mint_allow: Option<Box<Account<'info, MintAllow>>>,","pub mint_allow: Option<Account<'info, MintAllow>>,"),
+          ]: s=s.replace(a,b)
+          open(p,'w').write(s)
+          PY
+          if bash scripts/check-sbf.sh; then
+            echo "::error::SBF gate PASSED on a known-reachable overflow — the gate is broken"
+            cp /tmp/lib.rs.orig programs/phew-lock/src/lib.rs
+            exit 1
+          fi
+          echo "gate correctly rejected the reachable overflow"
+          cp /tmp/lib.rs.orig programs/phew-lock/src/lib.rs
+
+      - name: confirm working tree restored
+        run: git diff --exit-code programs/phew-lock/src/lib.rs
+
+  # ── runtime: LiteSVM against the REAL mainnet mpl-core binary ───────────
+  program-runtime:
+    runs-on: ubuntu-latest
+    needs: program
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: install solana toolchain
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v${SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - run: cargo build-sbf
+      - name: dump the real mpl-core program from mainnet
+        run: |
+          mkdir -p .tmp
+          solana program dump -u m "$MPL_CORE_ID" .tmp/mpl_core.so
+          test -s .tmp/mpl_core.so
+      # R1 + T1-T18. Tested against the deployed Core program, not a mock,
+      # so BaseAssetV1 deserialisation is exercised on real plugin layouts.
+      - name: integration tests (T1-T18, R1)
+        run: cargo test -p phew-lock --tests -- --nocapture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: program-test-logs, path: target/test-logs/ }
+
+  # ── database: real PostgreSQL, migrations from empty + constraints ──────
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: phewrun
+          POSTGRES_PASSWORD: phewrun
+          POSTGRES_DB: phewrun
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://phewrun:phewrun@localhost:5432/phewrun
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+        working-directory: backend
+
+      # 0000/0001 are drizzle-generated; 0002_hardening.sql is hand-written
+      # and has NEVER been executed. Partitioning, the positions_guard trigger
+      # and the INCLUDE index are all unverified until this step runs. (R17)
+      - name: apply all migrations to an empty database
+        run: npx drizzle-kit migrate
+        working-directory: backend
+      - name: apply hand-written hardening migration
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_hardening.sql
+        working-directory: backend
+      - name: migrations are idempotent (re-apply must not error)
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_hardening.sql
+        working-directory: backend
+      - name: constraint and trigger tests
+        run: npm run test:db
+        working-directory: backend
+
+  # ── supply chain ────────────────────────────────────────────────────────
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: npm audit --audit-level=high
+        working-directory: backend
+        continue-on-error: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-deny --locked
+      - run: cargo deny check advisories bans

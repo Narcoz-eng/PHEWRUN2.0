@@ -1,0 +1,30 @@
+[package]
+name = "phew-lock"
+version = "0.1.0"
+edition = "2021"
+description = "Phew Run custody program: vaults, positions, Core credential, redemption"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "phew_lock"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "0.31.2", features = ["init-if-needed"] }
+anchor-spl = { version = "0.31.2", features = ["token", "token_2022", "associated_token"] }
+mpl-core = { version = "0.12.1", default-features = false, features = ["anchor"] }
+spl-token = { version = "7", features = ["no-entrypoint"] }
+spl-token-2022 = { version = "7", features = ["no-entrypoint"] }
+
+# Host-side integration tests. litesvm runs the SBF VM in-process: no
+# validator, no symlinks (solana-test-validator fails on Windows with
+# OS error 1314), and deterministic. 0.17.0 pinned because 0.18.x raises
+# MSRV to 1.97.1 while our host toolchain is 1.95.0 — and upgrading the
+# build environment mid-verification is exactly the wrong time to do it.

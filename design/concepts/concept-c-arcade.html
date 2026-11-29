@@ -1,0 +1,503 @@
+<title>Phew Run — Concept C · Arcade Vault</title>
+<style>
+:root{
+  --bg:#0D0618; --bg2:#150A26; --pan:#1C0F33; --pan2:#261548; --line:#3A1F66; --line2:#2A1550;
+  --fg:#F4ECFF; --fg2:#B9A3DC; --fg3:#7E68A8;
+  --cyan:#22E5FF; --mag:#FF3C9E; --lime:#9FFF3C; --amber:#FFC53C; --red:#FF5C5C;
+  --hard:4px 4px 0 #07030F;
+  --disp:"Arial Black","Segoe UI Black","Helvetica Neue",system-ui,sans-serif;
+  --body:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+}
+:root[data-theme="light"]{
+  --bg:#F3EDFF; --bg2:#FFFFFF; --pan:#FFFFFF; --pan2:#F6F0FF; --line:#1C0F33; --line2:#D9CCF2;
+  --fg:#140826; --fg2:#4A3570; --fg3:#7A66A0;
+  --cyan:#0094B8; --mag:#D4147A; --lime:#4E9E00; --amber:#A87400;
+  --hard:4px 4px 0 #1C0F33;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+  --bg:#F3EDFF; --bg2:#FFFFFF; --pan:#FFFFFF; --pan2:#F6F0FF; --line:#1C0F33; --line2:#D9CCF2;
+  --fg:#140826; --fg2:#4A3570; --fg3:#7A66A0;
+  --cyan:#0094B8; --mag:#D4147A; --lime:#4E9E00; --amber:#A87400; --hard:4px 4px 0 #1C0F33;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15px;line-height:1.5;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+h1,h2,h3{font-family:var(--disp);margin:0;letter-spacing:-.02em;line-height:1;text-transform:uppercase;text-wrap:balance}
+h1{font-size:clamp(2.1rem,6vw,4.2rem)}h2{font-size:1.45rem}h3{font-size:1.02rem}
+.num{font-variant-numeric:tabular-nums;font-family:var(--mono)}
+.lbl{font-family:var(--disp);font-size:.64rem;letter-spacing:.16em;text-transform:uppercase;color:var(--fg3)}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+
+.proto{background:#000;color:#8E7AB8;font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;padding:7px 18px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-family:var(--disp)}
+.proto b{color:var(--lime)}
+.proto .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.proto button{background:transparent;border:2px solid #34215C;color:#8E7AB8;padding:2px 9px;font-size:.62rem;letter-spacing:.1em;font-family:var(--disp);text-transform:uppercase}
+.proto button[aria-pressed="true"]{background:var(--lime);color:#000;border-color:var(--lime)}
+
+/* live ticker */
+.tick{background:var(--pan);border-bottom:3px solid var(--line);overflow:hidden;position:relative;height:34px;display:flex;align-items:center}
+.tick .lv{position:absolute;left:0;top:0;bottom:0;z-index:2;background:var(--mag);color:#fff;font-family:var(--disp);font-size:.64rem;letter-spacing:.14em;display:flex;align-items:center;padding:0 12px;border-right:3px solid var(--line)}
+.tick .tr{display:flex;gap:30px;white-space:nowrap;animation:mq 34s linear infinite;padding-left:96px;font-size:.78rem;color:var(--fg2)}
+.tick .tr b{color:var(--lime);font-family:var(--mono)}
+.tick .tr em{color:var(--cyan);font-style:normal}
+@keyframes mq{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+.top{position:sticky;top:0;z-index:30;background:var(--bg);border-bottom:3px solid var(--line)}
+.tn{max-width:1340px;margin:0 auto;padding:11px 20px;display:flex;align-items:center;gap:18px}
+.logo{font-family:var(--disp);font-size:1.22rem;letter-spacing:-.03em;display:flex;align-items:center;gap:8px}
+.logo .mk{width:28px;height:28px;background:var(--lime);border:3px solid var(--line);display:grid;place-items:center;color:#07030F;font-size:.85rem;transform:rotate(-6deg);flex:none}
+.tn nav{display:flex;gap:3px;overflow-x:auto;scrollbar-width:none}.tn nav::-webkit-scrollbar{display:none}
+.tn nav button{background:none;border:2px solid transparent;color:var(--fg3);padding:5px 11px;font-family:var(--disp);font-size:.74rem;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+.tn nav button:hover{color:var(--fg);border-color:var(--line)}
+.tn nav button[aria-current="page"]{background:var(--cyan);color:#07030F;border-color:var(--line);box-shadow:3px 3px 0 var(--line)}
+.tn .sp{margin-left:auto;display:flex;gap:9px;align-items:center}
+.xp{display:flex;align-items:center;gap:8px;border:2px solid var(--line);background:var(--pan);padding:4px 10px}
+.xp .bar{width:62px;height:7px;background:var(--line2);border:1px solid var(--line);overflow:hidden}
+.xp .bar i{display:block;height:100%;width:68%;background:linear-gradient(90deg,var(--cyan),var(--mag))}
+
+main{max-width:1340px;margin:0 auto;padding:24px 20px 90px}
+.stack{display:flex;flex-direction:column;gap:22px}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+
+.btn{font-family:var(--disp);text-transform:uppercase;letter-spacing:.04em;border:3px solid var(--line);background:var(--lime);color:#07030F;padding:11px 20px;box-shadow:var(--hard);transition:transform .1s,box-shadow .1s;font-size:.85rem}
+.btn:hover{transform:translate(2px,2px);box-shadow:2px 2px 0 #07030F}
+.btn:active{transform:translate(4px,4px);box-shadow:none}
+.btn.c{background:var(--cyan)}.btn.m{background:var(--mag);color:#fff}
+.btn.g{background:var(--pan);color:var(--fg)}
+.btn:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:var(--hard)}
+
+.card{background:var(--pan);border:3px solid var(--line);box-shadow:var(--hard)}
+.card>header{padding:12px 16px;border-bottom:3px solid var(--line);display:flex;align-items:center;gap:10px;background:var(--pan2)}
+.card>header .sp{margin-left:auto}
+.card .bd{padding:16px}
+
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(176px,1fr));gap:14px}
+.stat{background:var(--pan);border:3px solid var(--line);box-shadow:var(--hard);padding:14px 16px;position:relative}
+.stat .v{font-family:var(--disp);font-size:1.95rem;line-height:1;margin-top:7px;font-variant-numeric:tabular-nums}
+.stat .d{font-size:.74rem;color:var(--fg3);margin-top:5px}
+.stat.hot{background:linear-gradient(135deg,var(--mag),#B01E6E);color:#fff}
+.stat.hot .lbl,.stat.hot .d{color:rgba(255,255,255,.82)}
+
+.badge{font-family:var(--disp);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;padding:3px 7px;border:2px solid var(--line);white-space:nowrap;display:inline-block}
+.b-lock{background:var(--amber);color:#07030F}
+.b-open{background:var(--lime);color:#07030F}
+.b-red{background:var(--line2);color:var(--fg3)}
+.b-soon{background:var(--cyan);color:#07030F}
+.b-hot{background:var(--mag);color:#fff}
+.rar{font-family:var(--disp);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;padding:3px 7px;border:2px solid var(--line);color:#07030F;white-space:nowrap;display:inline-block}
+.x-Common{background:#9D8FBF}.x-Rare{background:#4FC3F7}.x-Epic{background:#C77DFF}.x-Legendary{background:var(--amber)}.x-Mythic{background:var(--mag);color:#fff}
+
+/* NFT — arcade sticker card */
+.nft{background:var(--pan);border:3px solid var(--line);box-shadow:var(--hard);cursor:pointer;position:relative;transition:transform .13s;overflow:hidden}
+.nft:hover{transform:translate(-2px,-3px);box-shadow:6px 7px 0 #07030F}
+.nft .fr{aspect-ratio:1;position:relative;background:var(--bg2);border-bottom:3px solid var(--line)}
+.nft canvas{width:100%;height:100%;display:block}
+.nft .cnr{position:absolute;top:8px;left:8px;display:flex;gap:5px;flex-wrap:wrap;max-width:85%}
+.nft .cnr2{position:absolute;bottom:8px;right:8px}
+.nft .meta{padding:10px 12px}
+.nft .meta .t{font-family:var(--disp);font-size:.84rem;text-transform:uppercase;letter-spacing:-.01em}
+.nft .meta .s{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:.74rem;color:var(--fg3)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(205px,1fr))}
+.rail{display:flex;gap:16px;overflow-x:auto;padding:3px 3px 14px;scroll-snap-type:x mandatory}
+.rail>*{flex:none;width:214px;scroll-snap-align:start}
+.rail::-webkit-scrollbar{height:8px}.rail::-webkit-scrollbar-thumb{background:var(--line);border:2px solid var(--bg)}
+
+/* leaderboard */
+.lb{display:flex;flex-direction:column}
+.lb .r{display:flex;align-items:center;gap:11px;padding:9px 14px;border-bottom:2px solid var(--line2)}
+.lb .r:nth-child(1){background:linear-gradient(90deg,rgba(255,197,60,.18),transparent)}
+.lb .r:nth-child(2){background:linear-gradient(90deg,rgba(185,185,200,.12),transparent)}
+.lb .r:nth-child(3){background:linear-gradient(90deg,rgba(205,127,50,.14),transparent)}
+.lb .p{font-family:var(--disp);font-size:1rem;width:26px;color:var(--fg3)}
+.lb .r:nth-child(1) .p{color:var(--amber)}
+.av{width:28px;height:28px;border:2px solid var(--line);flex:none}
+
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.86rem}
+th{text-align:left;font-family:var(--disp);font-size:.64rem;letter-spacing:.14em;text-transform:uppercase;color:var(--fg3);padding:10px 14px;border-bottom:3px solid var(--line);white-space:nowrap}
+td{padding:11px 14px;border-bottom:2px solid var(--line2);white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--pan2)}
+td.n{font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:.82rem}
+
+.dl{display:grid;grid-template-columns:auto 1fr}
+.dl dt{padding:9px 0;border-bottom:2px solid var(--line2);font-size:.76rem;color:var(--fg3);padding-right:24px;white-space:nowrap}
+.dl dd{padding:9px 0;border-bottom:2px solid var(--line2);margin:0;text-align:right;font-variant-numeric:tabular-nums;font-size:.86rem}
+.note{background:var(--pan2);border-left:5px solid var(--cyan);padding:11px 14px;font-size:.82rem;color:var(--fg2)}
+.wbox{background:var(--pan2);border-left:5px solid var(--amber);padding:11px 14px;font-size:.82rem}
+.cols{display:grid;grid-template-columns:1.6fr 1fr;gap:20px;align-items:start}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:16px}
+.field input,.field select{font:inherit;padding:10px 12px;border:3px solid var(--line);background:var(--bg2);color:var(--fg);width:100%}
+.seg{display:inline-flex;border:3px solid var(--line);box-shadow:var(--hard);flex-wrap:wrap;background:var(--pan)}
+.seg button{background:none;border:0;border-right:2px solid var(--line2);padding:8px 14px;font-family:var(--disp);font-size:.74rem;text-transform:uppercase;color:var(--fg3)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--cyan);color:#07030F}
+
+/* odds strip — slot machine framing */
+.odds{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.odds .o{border:3px solid var(--line);padding:9px 6px;text-align:center;background:var(--bg2)}
+.odds .o .p{font-family:var(--disp);font-size:1.1rem;margin-top:3px}
+.odds .o.win{background:var(--mag);color:#fff;animation:pop .45s}
+@keyframes pop{0%{transform:scale(.8)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+
+/* reveal */
+.reveal{display:grid;place-items:center;gap:14px;padding:26px;text-align:center}
+.slot{width:210px;height:210px;border:4px solid var(--line);box-shadow:var(--hard);overflow:hidden;position:relative;background:var(--bg2)}
+.slot canvas{width:100%;height:100%;display:block}
+.slot.spin canvas{animation:blur .18s steps(2) infinite}
+@keyframes blur{50%{opacity:.35;transform:scale(1.04)}}
+.hero{padding:52px 0 36px}
+.hero .lede{font-size:1.08rem;color:var(--fg2);max-width:56ch;margin:18px 0 26px}
+.steps{display:flex;border-bottom:3px solid var(--line);margin-bottom:20px;overflow-x:auto}
+.steps div{padding:9px 15px;font-family:var(--disp);font-size:.74rem;text-transform:uppercase;color:var(--fg3);border-bottom:4px solid transparent;white-space:nowrap}
+.steps div.on{color:var(--cyan);border-bottom-color:var(--cyan)}
+.sk{background:var(--pan2);border:2px solid var(--line2);height:14px;animation:pl 1.1s ease-in-out infinite alternate}
+@keyframes pl{to{opacity:.45}}
+.empty{text-align:center;padding:54px 20px;color:var(--fg3)}
+.err{border:3px solid var(--red);background:rgba(255,92,92,.1);color:var(--red);padding:14px 16px;display:flex;gap:12px;box-shadow:var(--hard)}
+.modal{position:fixed;inset:0;background:rgba(6,2,14,.8);display:grid;place-items:center;z-index:60;padding:20px}
+.modal .box{background:var(--pan);border:4px solid var(--line);box-shadow:8px 8px 0 #07030F;max-width:420px;width:100%}
+.wl button{display:flex;align-items:center;gap:12px;width:100%;padding:13px 18px;background:none;border:0;border-top:2px solid var(--line2);text-align:left;color:var(--fg)}
+.wl button:hover{background:var(--pan2)}
+.wi{width:30px;height:30px;border:2px solid var(--line);background:var(--cyan);display:grid;place-items:center;font-family:var(--disp);font-size:.7rem;color:#07030F;flex:none}
+.spin2{width:16px;height:16px;border:3px solid var(--line2);border-top-color:var(--cyan);border-radius:50%;animation:sp .6s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body.mob main{max-width:414px;border:10px solid #2A1550;margin:16px auto;min-height:760px;padding:18px 14px 60px}
+body.mob .tn{max-width:414px}body.mob .cols{grid-template-columns:1fr}body.mob .grid{grid-template-columns:1fr 1fr}
+@media (max-width:940px){.cols{grid-template-columns:1fr}main{padding:18px 14px 70px}.tn{padding:10px 14px;gap:12px}}
+</style>
+
+<div class="proto"><span><b>Prototype</b> — Concept C · Arcade Vault</span><span>Static data · no wallet · no tx</span>
+ <span class="sp"><button id="t-mob" aria-pressed="false">Mobile</button><button id="t-state" aria-pressed="false">States</button><button id="t-theme">Theme</button></span></div>
+<div id="statebar" hidden style="padding:8px 18px;border-bottom:3px solid var(--line);background:var(--pan);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+ <span class="lbl">State</span><span class="seg" id="seg-state">
+ <button data-s="ready" aria-pressed="true">Ready</button><button data-s="loading">Loading</button><button data-s="empty">Empty</button><button data-s="error">Error</button><button data-s="pending">Pending</button></span></div>
+
+<div class="tick"><span class="lv">● LIVE</span><div class="tr" id="tr"></div></div>
+<header class="top"><div class="tn">
+ <span class="logo"><span class="mk">▲</span>PHEW RUN</span>
+ <nav id="nav"></nav>
+ <span class="sp"><span class="xp"><span class="lbl">LV 7</span><span class="bar"><i></i></span><span class="num" style="font-size:.7rem">6.8k</span></span>
+ <button class="btn c" style="padding:7px 13px" id="btn-connect">Wallet</button></span>
+</div></header>
+<main><div id="view"></div></main>
+<div id="modal"></div>
+
+<script>
+const POS=[
+ {id:"PR-00412",sym:"BONK",name:"Bonk",mint:"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",amt:"12,500,000",usd:"4,812.40",state:"LOCKED",unlock:"14 Mar 2027",left:"472d 04h",tier:"Diamond",band:"Legendary",type:"Token Lock",yield:false,coll:"BONK Vault Keepers",made:"14 Mar 2026",seed:412,rank:"#12 / 1284"},
+ {id:"PR-00587",sym:"JUP",name:"Jupiter",mint:"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",amt:"4,200",usd:"2,058.00",state:"UNLOCKED",unlock:"20 Nov 2026",left:"UNLOCKED",tier:"Gold",band:"Epic",type:"Token Lock",yield:false,coll:"Jupiter Wayfarers",made:"20 May 2026",seed:587,rank:"#88 / 842"},
+ {id:"PR-00901",sym:"WIF",name:"dogwifhat",mint:"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",amt:"850",usd:"1,139.50",state:"LOCKED",unlock:"02 Jan 2027",left:"36d 11h",tier:"Silver",band:"Rare",type:"Token Lock",yield:false,coll:"Phew Run Genesis",made:"02 Jul 2026",seed:901,rank:"#2,401 / 9420"},
+ {id:"PR-01044",sym:"PYTH",name:"Pyth Network",mint:"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",amt:"25,000",usd:"3,100.00",state:"REDEEMED",unlock:"08 Nov 2026",left:"—",tier:"Bronze",band:"Common",type:"Token Lock",yield:false,coll:"Phew Run Genesis",made:"08 Feb 2026",seed:1044,red:"08 Nov 2026",rank:"#7,733 / 9420"},
+ {id:"PR-01120",sym:"SOL–USDC",name:"Raydium CLMM",mint:"CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",amt:"Full-range CLMM",usd:"18,402.10",state:"LOCKED",unlock:"01 Jun 2027",left:"551d 02h",tier:"Diamond",band:"Mythic",type:"LP Lock · CLMM",yield:true,fees:"412.80",coll:"Phew Run Genesis",made:"01 Jun 2026",seed:1120,rank:"#3 / 9420"}
+];
+const COLLS=[{n:"BONK Vault Keepers",mint:"DezXAZ…B263",items:1284,floor:"2.40",tier:"Project",seed:7,band:"Legendary",heat:"+184%"},
+ {n:"Jupiter Wayfarers",mint:"JUPyiw…DvCN",items:842,floor:"3.15",tier:"Project",seed:19,band:"Epic",heat:"+61%"},
+ {n:"Phew Run Genesis",mint:"house",items:9420,floor:"0.78",tier:"House",seed:31,band:"Rare",heat:"+12%"}];
+const MKT=[{id:"PR-00587",sym:"JUP",px:"2.05",state:"UNLOCKED",band:"Epic",note:"Redeem instantly",seed:587},
+ {id:"PR-00778",sym:"BONK",px:"4.90",state:"LOCKED",band:"Rare",note:"Unlocks 02 Feb",seed:778},
+ {id:"PR-00812",sym:"SOL–USDC",px:"19.20",state:"LOCKED",band:"Mythic",note:"$412 fees ready",seed:812},
+ {id:"PR-00990",sym:"WIF",px:"1.18",state:"LOCKED",band:"Common",note:"Unlocks 11 Dec",seed:990},
+ {id:"PR-01201",sym:"BONK",px:"8.40",state:"LOCKED",band:"Legendary",note:"Rank #12",seed:1201},
+ {id:"PR-01288",sym:"JUP",px:"1.02",state:"UNLOCKED",band:"Common",note:"Redeem instantly",seed:1288}];
+const LB=[["vault.sol","$412k","48",412],["degenmike","$288k","31",77],["0xPhew","$201k","27",913],["lockgod","$166k","22",55],["sunny.sol","$141k","19",301]];
+const TICK=["<em>7xKX…9fQa</em> locked <b>12.5M BONK</b>","<em>4kQz…Lm2v</em> pulled a <b>MYTHIC</b> 🔥","<em>9vBn…Rt4s</em> redeemed <b>$3,100</b>","<em>2pLc…Xw8h</em> listed <b>Legendary</b> for <b>8.4 SOL</b>","<em>6dFg…Ky1m</em> claimed <b>$412 fees</b>","<em>8sQw…Zn3p</em> locked <b>4,200 JUP</b>"];
+const ACT=[["26 Nov 14:02","Fees claimed","PR-01120 · $412.80","lime"],["20 Nov 09:41","UNLOCKED","PR-00587 · redeem anytime","cyan"],
+ ["08 Nov 17:55","Redeemed","PR-01044 · 25,000 PYTH","lime"],["08 Nov 17:54","NFT burned","rent returned to you","fg3"],
+ ["02 Oct 11:20","Received","PR-00901 from 4kQz…Lm2","cyan"],["14 Sep 08:03","Locked","PR-00412 · 12.5M BONK","mag"]];
+const NAV=[["dash","Home"],["port","Vault"],["lock","Lock"],["lp","LP"],["mkt","Market"],["coll","Collections"],["act","Feed"],["prof","Profile"],["land","Landing"]];
+const B={LOCKED:["b-lock","Locked"],UNLOCKED:["b-open","Unlocked"],REDEEMED:["b-red","Redeemed"]};
+let screen="dash",st="ready",ctx=null;
+const $=s=>document.querySelector(s);
+const bd=s=>`<span class="badge ${B[s][0]}">${B[s][1]}</span>`;
+const rr=b=>`<span class="rar x-${b}">${b}</span>`;
+$("#tr").innerHTML=[...TICK,...TICK].map(t=>`<span>${t}</span>`).join("");
+
+function art(cv,seed,band){
+ const c=cv.getContext("2d"),W=cv.width=cv.height=320;let s=(seed*2654435761)%2147483647;
+ const r=()=>(s=s*48271%2147483647)/2147483647;
+ const P={Common:["#9D8FBF","#CFC4E6"],Rare:["#4FC3F7","#A5E4FF"],Epic:["#C77DFF","#E7C6FF"],Legendary:["#FFC53C","#FFE59A"],Mythic:["#FF3C9E","#FFA0CE"]}[band];
+ c.fillStyle="#150A26";c.fillRect(0,0,W,W);
+ // sunburst
+ c.save();c.translate(W/2,W/2);
+ for(let i=0;i<24;i++){c.rotate(Math.PI*2/24);c.beginPath();c.moveTo(0,0);c.lineTo(W,18);c.lineTo(W,-18);c.closePath();
+  c.fillStyle=i%2?P[0]+"18":"transparent";c.fill();}
+ c.restore();
+ // chunky character block
+ c.save();c.translate(W/2,W/2+8);
+ c.fillStyle=P[0];c.strokeStyle="#07030F";c.lineWidth=6;
+ c.beginPath();c.roundRect(-74,-80,148,150,26);c.fill();c.stroke();
+ c.fillStyle="#07030F";
+ const ey=18+r()*8;
+ c.beginPath();c.roundRect(-44,-40,34,ey,7);c.fill();
+ c.beginPath();c.roundRect(12,-40,34,ey,7);c.fill();
+ c.fillStyle=P[1];c.beginPath();c.roundRect(-36,-34,13,9,4);c.fill();c.beginPath();c.roundRect(20,-34,13,9,4);c.fill();
+ c.fillStyle="#07030F";c.beginPath();c.roundRect(-26,14,52,16,8);c.fill();
+ // headgear varies by band
+ c.fillStyle=P[1];c.strokeStyle="#07030F";c.lineWidth=5;
+ c.beginPath();c.roundRect(-70,-108,140,32,10);c.fill();c.stroke();
+ if(band==="Mythic"||band==="Legendary"){c.beginPath();c.arc(0,-128,15,0,7);c.fillStyle=P[1];c.fill();c.stroke();}
+ c.restore();
+ // confetti
+ for(let i=0;i<26;i++){const x=r()*W,y=r()*W;c.fillStyle=(i%2?P[1]:P[0])+"CC";c.fillRect(x,y,5,5);}
+}
+const plates=()=>document.querySelectorAll("canvas[data-seed]").forEach(c=>art(c,+c.dataset.seed,c.dataset.band));
+
+function nft(p){return `<article class="nft" data-pos="${p.id}" tabindex="0" role="button">
+ <div class="fr"><canvas data-seed="${p.seed}" data-band="${p.band}"></canvas>
+  <div class="cnr">${rr(p.band)}${bd(p.state)}</div>
+  ${p.rank?`<div class="cnr2"><span class="badge b-soon">${p.rank.split(" ")[0]}</span></div>`:""}</div>
+ <div class="meta"><div class="t">${p.coll.replace("Phew Run ","")} #${p.seed}</div>
+  <div class="s"><span>${p.sym}</span><span style="margin-left:auto" class="num">$${p.usd}</span></div></div></article>`}
+
+const S={};
+S.land=()=>`<div class="hero">
+ <span class="badge b-hot">🔥 2,418 locks this week</span>
+ <h1 style="margin-top:16px">Lock it.<br>Flex it.<br><span style="color:var(--lime)">Cash it out.</span></h1>
+ <p class="lede">Every lock mints a collectible. Roll for rarity, climb the leaderboard, trade the position — and pull your funds the second it unlocks. No queue, no approval, no catch.</p>
+ <div class="row"><button class="btn" data-go="lock">Lock &amp; roll →</button><button class="btn g" data-go="mkt">Browse market</button></div>
+</div>
+<div class="stack">
+ <div class="stats">
+  <div class="stat hot"><div class="lbl">Locked this week</div><div class="v">$4.8M</div><div class="d">▲ 184% vs last week</div></div>
+  <div class="stat"><div class="lbl">Total value locked</div><div class="v">$48.2M</div><div class="d">12,480 positions</div></div>
+  <div class="stat"><div class="lbl">Mythics pulled</div><div class="v" style="color:var(--mag)">63</div><div class="d">0.5% of all rolls</div></div>
+  <div class="stat"><div class="lbl">Blocked withdrawals</div><div class="v" style="color:var(--lime)">0</div><div class="d">no admin can stop you</div></div>
+ </div>
+ <div class="card"><header><h2>🔥 Hot right now</h2><span class="sp badge b-hot">Live</span></header>
+  <div class="bd"><div class="rail">${MKT.map(m=>nft({...m,coll:"Phew",usd:m.px+" SOL"})).join("")}</div></div></div>
+ <div class="cols">
+  <div class="card"><header><h2>Roll the odds</h2><span class="sp lbl">Published on-chain</span></header><div class="bd">
+   <p style="margin:0 0 14px;color:var(--fg2);font-size:.9rem">Bigger locks get better odds — but <strong style="color:var(--lime)">every tier can hit Mythic</strong>. The floor is never zero.</p>
+   <div class="odds">${[["Common","68%"],["Rare","24%"],["Epic","6.5%"],["Legend","1.25%"],["Mythic","0.25%"]].map(o=>`<div class="o"><span class="lbl">${o[0]}</span><div class="p">${o[1]}</div></div>`).join("")}</div>
+   <div class="lbl" style="margin-top:9px">▲ Bronze tier shown · Diamond hits Mythic at 1.50%</div>
+   <div class="note" style="margin-top:14px">Rarity is <strong>cosmetic only</strong>. A Mythic and a Common on the same deposit redeem for exactly the same amount.</div>
+  </div></div>
+  <div class="card"><header><h2>🏆 Top lockers</h2><span class="sp lbl">7d</span></header><div class="lb">
+   ${LB.map((l,i)=>`<div class="r"><span class="p">${i+1}</span><canvas class="av" data-seed="${l[3]}" data-band="Epic"></canvas>
+    <span style="flex:1"><strong>${l[0]}</strong><div class="lbl">${l[2]} positions</div></span><span class="num">${l[1]}</span></div>`).join("")}
+  </div></div>
+ </div></div>`;
+
+S.dash=()=>`<div class="stack">
+ <div class="row"><div><span class="badge b-hot">🔥 4-week streak</span><h1 style="font-size:2.2rem;margin-top:12px">Your vault</h1></div>
+  <button class="btn" style="margin-left:auto" data-go="lock">+ New lock</button></div>
+ <div class="stats">
+  <div class="stat"><div class="lbl">Vault value</div><div class="v">$29,512</div><div class="d">5 positions</div></div>
+  <div class="stat hot"><div class="lbl">Ready to cash out</div><div class="v">$2,058</div><div class="d">1 unlocked — grab it</div></div>
+  <div class="stat"><div class="lbl">Fees waiting</div><div class="v" style="color:var(--lime)">$412.80</div><div class="d">PR-01120</div></div>
+  <div class="stat"><div class="lbl">Best rank</div><div class="v" style="color:var(--mag)">#3</div><div class="d">of 9,420 · Mythic</div></div>
+ </div>
+ <div class="card"><header><h2>Your collection</h2><span class="sp"><button class="btn g" style="padding:6px 12px" data-go="port">See all</button></span></header>
+  <div class="bd"><div class="rail">${POS.map(nft).join("")}</div></div></div>
+ <div class="cols">
+  <div class="card"><header><h2>Positions</h2></header><div class="tw"><table><thead><tr><th>ID</th><th>Asset</th><th>Value</th><th>State</th><th>Countdown</th><th>Rarity</th></tr></thead><tbody>
+   ${POS.map(p=>`<tr data-pos="${p.id}"><td class="n">${p.id}</td><td><strong>${p.sym}</strong></td><td class="n">$${p.usd}</td><td>${bd(p.state)}</td>
+    <td class="n" style="color:${p.state==="UNLOCKED"?"var(--lime)":"inherit"}">${p.left}</td><td>${rr(p.band)}</td></tr>`).join("")}
+  </tbody></table></div></div>
+  <div class="card"><header><h2>Feed</h2></header><div class="bd stack" style="gap:11px">
+   ${ACT.slice(0,5).map(a=>`<div class="row" style="gap:10px;border-bottom:2px solid var(--line2);padding-bottom:10px">
+    <span style="width:8px;height:8px;background:var(--${a[3]});flex:none"></span>
+    <div style="flex:1;min-width:0"><div style="font-size:.86rem"><strong>${a[1]}</strong></div><div style="font-size:.74rem;color:var(--fg3)">${a[2]}</div></div>
+    <span class="num" style="font-size:.7rem;color:var(--fg3)">${a[0].slice(0,6)}</span></div>`).join("")}
+  </div></div>
+ </div></div>`;
+
+S.port=()=>{const g=s=>POS.filter(p=>p.state===s);
+ return `<div class="stack"><div class="row"><h1 style="font-size:2.1rem">Vault</h1>
+ <span class="seg" style="margin-left:auto"><button aria-pressed="true">All</button><button>Unlocked</button><button>Locked</button></span></div>
+ ${["UNLOCKED","LOCKED","REDEEMED"].map(s=>{const l=g(s);return `<div class="card"><header><h2>${B[s][1]}</h2><span class="badge ${B[s][0]}">${l.length}</span>
+  <span class="sp">${s==="UNLOCKED"?'<button class="btn" style="padding:7px 14px">Cash out all</button>':""}</span></header>
+  <div class="bd">${l.length?`<div class="grid">${l.map(nft).join("")}</div>`:`<div class="empty"><h2>Empty</h2><p>Positions land here when the timer hits zero.</p></div>`}</div></div>`}).join("")}
+ </div>`};
+
+S.lock=()=>`<div class="stack">
+ <h1 style="font-size:2.1rem">Lock &amp; roll</h1>
+ <div class="steps"><div class="on">1 Asset</div><div>2 Terms</div><div>3 Collection</div><div>4 Roll</div></div>
+ <div class="cols">
+  <div class="card"><div class="bd">
+   <div class="field"><span class="lbl">Token</span><select><option>BONK — DezXAZ8z…pPB263</option><option>JUP — JUPyiwrY…NsDvCN</option></select>
+    <span style="font-size:.76rem;color:var(--fg3)">Keyed by mint address, never ticker.</span></div>
+   <div class="field"><span class="lbl">Amount</span><input value="12,500,000"><span style="font-size:.76rem;color:var(--fg3)">Balance 41,200,000 BONK</span></div>
+   <div class="field"><span class="lbl">Lock for</span><span class="seg"><button>None</button><button>30d</button><button>90d</button><button aria-pressed="true">12m</button><button>Custom</button></span>
+    <span style="font-size:.76rem;color:var(--fg3)">Unlocks 27 Nov 2027 — nobody can change it, extend it, or shorten it. Not even us.</span></div>
+   <div class="note"><strong>Zero-duration works too.</strong> Pick "None" and your NFT is redeemable the moment it mints — you still get a full rarity roll.</div>
+  </div></div>
+  <div class="card"><header><h3>Your roll</h3><span class="sp badge b-soon">Diamond tier</span></header><div class="bd">
+   <div class="odds">${[["Common","44%"],["Rare","30%"],["Epic","15%"],["Legend","9.5%"],["Mythic","1.5%"]].map(o=>`<div class="o"><span class="lbl">${o[0]}</span><div class="p">${o[1]}</div></div>`).join("")}</div>
+   <dl class="dl" style="margin-top:14px"><dt>Deposit</dt><dd class="num">12,500,000 BONK</dd><dt>You get back</dt><dd class="num" style="color:var(--lime)">12,500,000 BONK</dd>
+    <dt>Lock fee</dt><dd class="num">0.08 SOL</dd><dt>Cash-out fee</dt><dd style="color:var(--lime)">ZERO</dd></dl>
+   <div class="note" style="margin-top:12px">Fees are paid in SOL. We never touch your deposit.</div>
+   <button class="btn m" style="width:100%;margin-top:14px" id="do-lock">Lock &amp; roll →</button>
+  </div></div>
+ </div></div>`;
+
+S.lp=()=>`<div class="stack">
+ <div class="row"><h1 style="font-size:2.1rem">LP lock</h1><span class="badge b-soon" style="margin-left:auto">Dropping V1.5</span></div>
+ <div class="wbox">Built and under audit — not live yet. Here's the flow.</div>
+ <div class="cols">
+  <div class="card" style="opacity:.6"><div class="bd">
+   <div class="field"><span class="lbl">Pool</span><select disabled><option>Raydium CLMM — full range only</option><option>Raydium CPMM — principal only</option></select></div>
+   <div class="field"><span class="lbl">Position</span><select disabled><option>SOL–USDC · full range · $18,402</option></select></div></div></div>
+  <div class="card"><header><h3>Who actually earns fees</h3></header><div class="bd"><dl class="dl">
+   <dt>CLMM lock</dt><dd><span class="badge b-open">Fees claimable</span></dd>
+   <dt>CPMM lock</dt><dd><span class="badge b-red">Principal only</span></dd>
+   <dt>Token lock</dt><dd><span class="badge b-red">No fees. Ever.</span></dd></dl>
+   <div class="wbox" style="margin-top:12px">Concentrated positions earn <strong>nothing</strong> out of range. V1.5 is full-range only so your yield can't silently die.</div>
+  </div></div>
+ </div></div>`;
+
+S.pos=()=>{const p=POS.find(x=>x.id===ctx)||POS[0],open=p.state==="UNLOCKED";
+ return `<div class="stack">
+ <div class="row"><div><span class="lbl">${p.type}</span><h1 style="font-size:2.1rem;margin-top:8px">${p.id}</h1></div>
+  <span class="row" style="margin-left:auto">${rr(p.band)}${bd(p.state)}<span class="badge b-soon">${p.rank}</span></span></div>
+ ${open?`<div class="card" style="border-color:var(--lime)"><div class="bd row">
+   <div style="flex:1;min-width:220px"><h2 style="color:var(--lime)">Cash out now</h2>
+   <p style="margin:6px 0 0;color:var(--fg2);font-size:.88rem">Timer hit zero on ${p.unlock}. You hold the NFT, so the funds are yours — instantly, no approval step.</p></div>
+   <button class="btn" id="do-redeem">Redeem ${p.amt} ${p.sym}</button></div></div>`:
+  `<div class="card"><div class="bd row"><div style="flex:1"><span class="lbl">Unlocks in</span>
+   <div style="font-family:var(--disp);font-size:2.4rem;line-height:1;margin-top:5px" class="num">${p.left}</div></div>
+   <div style="text-align:right"><span class="lbl">Still tradable</span><div><span class="badge b-open">Transfer anytime</span></div></div></div></div>`}
+ <div class="cols">
+  <div class="card"><header><h2>Terms</h2><span class="sp lbl">On-chain · final</span></header><div class="bd"><dl class="dl">
+   <dt>Asset</dt><dd>${p.name}</dd><dt>Mint</dt><dd class="num" style="font-size:.7rem">${p.mint}</dd>
+   <dt>Locked</dt><dd class="num">${p.amt}</dd><dt>Value</dt><dd class="num">$${p.usd}</dd>
+   <dt>Unlock</dt><dd>${p.unlock}</dd><dt>Tier</dt><dd>${p.tier}</dd>
+   ${p.yield?`<dt>Fees ready</dt><dd class="num" style="color:var(--lime)">$${p.fees}</dd>`:""}</dl>
+   ${p.yield?`<button class="btn" style="margin-top:14px">Claim $${p.fees}</button>`:""}</div></div>
+  <div class="stack">${nft(p)}
+   <div class="card"><header><h3>Your rights</h3></header><div class="bd"><dl class="dl">
+    <dt>Trade it</dt><dd style="color:var(--lime)">Anytime</dd>
+    <dt>Cash out</dt><dd style="color:${open?"var(--lime)":"var(--amber)"}">${open?"Now":"At unlock"}</dd>
+    <dt>Earns fees</dt><dd>${p.yield?"Yes":"No"}</dd></dl>
+    <div class="note" style="margin-top:12px">Sell the NFT and the buyer inherits the exact same timer. It never resets.</div>
+    <div class="row" style="margin-top:12px"><button class="btn g" style="padding:7px 12px" data-go="nft">NFT</button><button class="btn g" style="padding:7px 12px">Send</button><button class="btn c" style="padding:7px 12px">List</button></div>
+   </div></div></div>
+ </div></div>`};
+
+S.nft=()=>{const p=POS.find(x=>x.id===ctx)||POS[4];
+ return `<div class="cols">
+ <div class="stack">
+  <div class="card"><div class="fr" style="aspect-ratio:1;border:0"><canvas data-seed="${p.seed}" data-band="${p.band}" style="width:100%;display:block"></canvas></div></div>
+  <div class="card"><header><h3>Reveal replay</h3><span class="sp lbl">Verifiable</span></header><div class="reveal">
+   <div class="slot" id="slot"><canvas data-seed="${p.seed}" data-band="${p.band}"></canvas></div>
+   <div class="odds" style="width:100%">${[["Common","44%"],["Rare","30%"],["Epic","15%"],["Legend","9.5%"],["Mythic","1.5%"]].map((o,i)=>`<div class="o${i===4&&p.band==="Mythic"?" win":""}" data-o="${i}"><span class="lbl">${o[0]}</span><div class="p">${o[1]}</div></div>`).join("")}</div>
+   <button class="btn m" id="do-reveal">Replay the roll</button>
+   <div class="lbl">Seeded by ORAO VRF · anyone can reproduce this</div>
+  </div></div>
+ </div>
+ <div class="stack">
+  <div><span class="lbl">${p.coll}</span><h1 style="font-size:1.9rem;margin-top:6px">#${p.seed}</h1>
+   <div class="row" style="margin-top:12px">${rr(p.band)}${bd(p.state)}<span class="badge b-soon">${p.tier}</span><span class="badge b-hot">${p.rank}</span></div></div>
+  <div class="card"><header><h3>This NFT is a claim ticket</h3></header><div class="bd"><dl class="dl">
+   <dt>Backs</dt><dd class="num">${p.id}</dd><dt>Worth</dt><dd class="num">${p.amt} ${p.sym}</dd><dt>Unlocks</dt><dd>${p.unlock}</dd></dl>
+   <div class="note" style="margin-top:12px">Rarity is bragging rights. It cannot change what this redeems for, when, or by whom.</div></div></div>
+  <div class="card"><header><h3>Traits</h3></header><div class="bd"><div class="tw"><table><tbody>
+   ${[["Background","Molten","3%"],["Base","Creature B","35%"],["Eyes","Laser","5%"],["Headwear","Halo","2%"],["Signature","Firstlight","1.1%"],["Frame","Prism","6%"]].map(t=>`<tr><td style="color:var(--fg3)">${t[0]}</td><td><strong>${t[1]}</strong></td><td class="n" style="text-align:right;color:var(--mag)">${t[2]}</td></tr>`).join("")}
+  </tbody></table></div></div></div>
+ </div></div>`};
+
+S.coll=()=>`<div class="stack">
+ <div class="row"><h1 style="font-size:2.1rem">Collections</h1><span class="seg" style="margin-left:auto"><button aria-pressed="true">🔥 Trending</button><button>New</button><button>Top</button></span></div>
+ <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(262px,1fr))">
+ ${COLLS.map(c=>`<article class="nft" data-go="nft" tabindex="0" role="button">
+  <div class="fr"><canvas data-seed="${c.seed}" data-band="${c.band}"></canvas>
+   <div class="cnr"><span class="badge ${c.tier==="House"?"b-red":"b-soon"}">${c.tier}</span><span class="badge b-hot">${c.heat}</span></div></div>
+  <div class="meta"><div class="t">${c.n}</div><div class="s"><span class="num">${c.items.toLocaleString()} items</span><span style="margin-left:auto" class="num">Floor ${c.floor} ◎</span></div></div></article>`).join("")}
+ </div>
+ <div class="note">Every collection is bound to a token mint address. Supply grows as people lock, so rarity is <strong>proportional</strong> — we don't claim a fixed cap we can't honour.</div>
+</div>`;
+
+S.mkt=()=>`<div class="stack">
+ <div class="row"><h1 style="font-size:2.1rem">Market</h1>
+  <span class="seg" style="margin-left:auto"><button aria-pressed="true">All</button><button>Cash out now</button><button>Fee-bearing</button><button>Mythic</button></span></div>
+ <div class="grid">${MKT.map(m=>nft({...m,coll:"Phew",usd:m.px+" SOL"})).join("")}</div>
+ <div class="cols">
+  <div class="card"><header><h3>Escrow protects the buyer</h3></header><div class="bd">
+   <p style="margin:0 0 12px;color:var(--fg2);font-size:.88rem">Listing here moves the NFT into escrow, so a seller physically cannot drain the position while it's on the book. We re-check the chain before settling.</p>
+   <dl class="dl"><dt>Fee</dt><dd class="num">1.5%</dd><dt>Enforced</dt><dd style="color:var(--lime)">On-chain</dd></dl></div></div>
+  <div class="card" style="border-color:var(--amber)"><header><h3>⚠ Buying on other sites?</h3></header><div class="bd">
+   <p style="margin:0;color:var(--fg2);font-size:.88rem">Elsewhere, a seller can cash out an unlocked position while it's still listed — leaving you an empty NFT. Check the chain first.</p>
+   <button class="btn g" style="margin-top:12px">Verify on-chain</button></div></div>
+ </div></div>`;
+
+S.act=()=>`<div class="stack"><h1 style="font-size:2.1rem">Feed</h1>
+ <div class="card"><div class="tw"><table><thead><tr><th>When</th><th>What</th><th>Detail</th><th>Sig</th></tr></thead><tbody>
+ ${ACT.map((a,i)=>`<tr><td class="n">${a[0]}</td><td><strong style="color:var(--${a[3]})">${a[1]}</strong></td><td style="color:var(--fg3)">${a[2]}</td><td class="n" style="font-size:.72rem">5Kd9…${1000+i*777}</td></tr>`).join("")}
+ </tbody></table></div></div></div>`;
+
+S.prof=()=>`<div class="stack"><h1 style="font-size:2.1rem">Profile</h1>
+ <div class="card"><div class="bd row" style="gap:16px">
+  <canvas class="av" data-seed="412" data-band="Mythic" style="width:72px;height:72px"></canvas>
+  <div style="flex:1;min-width:180px"><h2>7xKX…9fQa</h2>
+   <div class="row" style="margin-top:8px"><span class="badge b-hot">Level 7</span><span class="badge b-soon">4-week streak</span><span class="badge b-open">Rank #14</span></div>
+   <div class="xp" style="margin-top:10px;width:100%;max-width:300px"><span class="lbl">XP</span><span class="bar" style="flex:1"><i></i></span><span class="num" style="font-size:.72rem">6,812 / 10,000</span></div></div>
+ </div></div>
+ <div class="cols">
+  <div class="card"><header><h3>Wallet</h3></header><div class="bd"><dl class="dl">
+   <dt>Address</dt><dd class="num" style="font-size:.72rem">7xKXtg2CW87d…osgAsU</dd><dt>Provider</dt><dd>Phantom</dd><dt>Network</dt><dd>Mainnet-beta</dd></dl>
+   <button class="btn g" style="margin-top:12px;padding:7px 13px">Disconnect</button></div></div>
+  <div class="card"><header><h3>Settings</h3></header><div class="bd">
+   <div class="field"><span class="lbl">When I cash out</span><span class="seg"><button aria-pressed="true">Burn NFT</button><button>Keep it marked</button></span>
+    <span style="font-size:.76rem;color:var(--fg3)">Burning refunds the rent to you. Keeping leaves a permanently stamped collectible.</span></div>
+   <div class="field"><span class="lbl">Ping me when</span>
+    <label style="font-size:.86rem"><input type="checkbox" checked> A timer hits zero</label>
+    <label style="font-size:.86rem"><input type="checkbox" checked> Fees pass $100</label>
+    <label style="font-size:.86rem"><input type="checkbox" checked> I pull Epic or better</label></div>
+  </div></div>
+ </div></div>`;
+
+const loadingView=()=>`<div class="stack"><div class="sk" style="width:220px;height:34px"></div>
+ <div class="stats">${[1,2,3,4].map(()=>`<div class="stat"><div class="sk" style="width:58%"></div><div class="sk" style="width:44%;height:30px;margin-top:11px"></div></div>`).join("")}</div>
+ <div class="card"><div class="bd"><div class="rail">${[1,2,3,4,5].map(()=>`<div class="sk" style="width:214px;height:272px;flex:none"></div>`).join("")}</div></div></div></div>`;
+const emptyView=()=>`<div class="card"><div class="empty"><h1 style="font-size:2rem">No locks yet</h1>
+ <p style="max-width:40ch;margin:12px auto 20px">Lock something and you'll pull your first collectible. Nothing leaves your wallet until you sign.</p>
+ <button class="btn" data-go="lock">Lock &amp; roll →</button></div></div>`;
+const errorView=()=>`<div class="stack"><div class="err"><span style="font-size:1.3rem">⚠</span><div><strong>Can't reach Solana</strong>
+ <div style="font-size:.86rem;margin-top:5px;color:var(--fg2)">Both RPC providers timed out. Your funds are fine — this only affects what we can show. Retrying in 5s.</div>
+ <button class="btn g" style="margin-top:12px;padding:7px 13px">Retry now</button></div></div>
+ <div class="card"><div class="bd" style="color:var(--fg3);font-size:.84rem">Last good read · slot 312,883,004 · 2 min ago</div></div></div>`;
+const pendingView=()=>`<div class="stack">
+ <div class="card" style="border-color:var(--cyan)"><div class="bd row"><span class="spin2"></span>
+  <div style="flex:1;min-width:200px"><h2>Rolling…</h2><div style="font-size:.86rem;color:var(--fg2);margin-top:4px">Signed and submitted. Your rarity is being drawn by VRF.</div></div>
+  <span class="num" style="font-size:.76rem;color:var(--fg3)">5Kd9…84f2</span></div>
+  <div style="height:5px;background:var(--line2)"><div style="width:62%;height:100%;background:linear-gradient(90deg,var(--cyan),var(--mag))"></div></div></div>
+ <div class="card"><div class="bd"><div class="steps" style="margin:0;border:0"><div class="on">✓ Signed</div><div class="on">✓ Sent</div><div class="on">Confirming</div><div>Minting</div><div>Reveal</div></div></div></div>
+ ${S.dash()}</div>`;
+
+function render(){
+ $("#nav").innerHTML=NAV.map(([k,l])=>`<button data-go="${k}" ${screen===k?'aria-current="page"':""}>${l}</button>`).join("");
+ const v=$("#view");
+ v.innerHTML=st==="loading"?loadingView():st==="empty"?emptyView():st==="error"?errorView():st==="pending"?pendingView():(S[screen]||S.dash)();
+ plates();
+}
+document.addEventListener("click",e=>{
+ if(e.target.closest("#do-reveal"))return doReveal();
+ const g=e.target.closest("[data-go]");if(g){screen=g.dataset.go;st="ready";syncSeg();render();scrollTo(0,0);return}
+ const p=e.target.closest("[data-pos]");if(p){ctx=p.dataset.pos;screen="pos";st="ready";syncSeg();render();scrollTo(0,0);return}
+ const s=e.target.closest("#seg-state button");if(s){st=s.dataset.s;syncSeg();render();return}
+ if(e.target.closest("#btn-connect"))return openModal();
+ if(e.target.closest("#do-lock")||e.target.closest("#do-redeem")){st="pending";syncSeg();render();return}
+ if(e.target.closest("[data-close]"))$("#modal").innerHTML="";
+});
+function doReveal(){
+ const slot=$("#slot"),cv=slot.querySelector("canvas"),bands=["Common","Rare","Epic","Legendary","Mythic"];
+ document.querySelectorAll(".odds .o").forEach(o=>o.classList.remove("win"));
+ slot.classList.add("spin");let n=0;
+ const iv=setInterval(()=>{art(cv,400+n*37,bands[n%5]);n++},110);
+ setTimeout(()=>{clearInterval(iv);slot.classList.remove("spin");
+  const p=POS.find(x=>x.id===ctx)||POS[4];art(cv,p.seed,p.band);
+  const i=bands.indexOf(p.band);const el=document.querySelector(`.odds .o[data-o="${i}"]`);if(el)el.classList.add("win");},1700);
+}
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.target.dataset?.pos||e.target.dataset?.go))e.target.click()});
+const syncSeg=()=>document.querySelectorAll("#seg-state button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===st));
+function openModal(){$("#modal").innerHTML=`<div class="modal" data-close><div class="box" onclick="event.stopPropagation()">
+ <div style="padding:20px"><h2>Connect</h2><p style="font-size:.84rem;color:var(--fg3);margin:7px 0 0">We never ask for a seed phrase and can't move anything without your signature.</p></div>
+ <div class="wl">${[["PH","Phantom","Detected"],["SF","Solflare",""],["BP","Backpack",""],["LG","Ledger","Hardware"]].map(w=>`<button data-close><span class="wi">${w[0]}</span><span style="flex:1"><strong>${w[1]}</strong></span><span class="lbl">${w[2]}</span></button>`).join("")}</div>
+ <div style="padding:13px 20px;border-top:2px solid var(--line2);font-size:.72rem;color:var(--fg3)">Prototype — nothing connects.</div></div></div>`}
+$("#t-mob").onclick=e=>{document.body.classList.toggle("mob");e.target.setAttribute("aria-pressed",document.body.classList.contains("mob"))};
+$("#t-state").onclick=e=>{const b=$("#statebar");b.hidden=!b.hidden;e.target.setAttribute("aria-pressed",!b.hidden)};
+$("#t-theme").onclick=()=>{const r=document.documentElement,cur=r.dataset.theme||(matchMedia("(prefers-color-scheme:light)").matches?"light":"dark");r.dataset.theme=cur==="dark"?"light":"dark";render()};
+render();
+</script>

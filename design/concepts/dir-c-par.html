@@ -1,0 +1,749 @@
+<title>Phew Run — Direction C · PAR</title>
+<style>
+:root{
+ --bg:#0A0B0E; --s1:#121419; --s2:#191C23; --s3:#20242D; --line:#262A33; --line2:#1B1F27;
+ --fg:#E9ECF2; --fg2:#98A0B0; --fg3:#616877;
+ --ember:#FF6B1A; --mint:#00E08A; --rose:#FF3D6E; --amber:#FFB020; --ice:#5AC8FA;
+ --r1:#6B7384; --r2:#4A90D9; --r3:#9B5FD0; --r4:#D9A441; --r5:#E05A9B;
+ --disp:"Oswald","Haettenschweiler","Arial Narrow","Franklin Gothic Medium",system-ui,sans-serif;
+ --ui:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,sans-serif;
+ --mono:"Cascadia Mono",ui-monospace,Consolas,monospace;
+}
+:root[data-theme="light"]{
+ --bg:#FAFAFB; --s1:#FFFFFF; --s2:#F3F4F7; --s3:#E9EBF0; --line:#D9DCE4; --line2:#E8EAEF;
+ --fg:#0D0F14; --fg2:#4D5563; --fg3:#7C8491;
+ --ember:#D9480F; --mint:#00935C; --rose:#D4145A; --amber:#9A6B00; --ice:#0B79B8;
+ --r1:#6B7384; --r2:#2F6FB5; --r3:#7A3FB5; --r4:#A87B1E; --r5:#B53E76;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+ --bg:#FAFAFB; --s1:#FFFFFF; --s2:#F3F4F7; --s3:#E9EBF0; --line:#D9DCE4; --line2:#E8EAEF;
+ --fg:#0D0F14; --fg2:#4D5563; --fg3:#7C8491;
+ --ember:#D9480F; --mint:#00935C; --rose:#D4145A; --amber:#9A6B00; --ice:#0B79B8;
+ --r1:#6B7384; --r2:#2F6FB5; --r3:#7A3FB5; --r4:#A87B1E; --r5:#B53E76;
+}}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--ui);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+h1,h2,h3{font-family:var(--disp);font-weight:600;margin:0;text-transform:uppercase;letter-spacing:.012em;line-height:1.02;text-wrap:balance}
+h1{font-size:clamp(1.9rem,4.4vw,3.4rem)}h2{font-size:1.22rem}h3{font-size:.95rem}
+.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.lbl{font-family:var(--disp);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--fg3)}
+button{font:inherit;cursor:pointer;color:inherit}
+a{color:var(--ember)}
+:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:0}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ── reticle motif: corner brackets. the one repeated visual device ── */
+.brk{position:relative}
+.brk::before,.brk::after{content:"";position:absolute;width:9px;height:9px;pointer-events:none;opacity:.55}
+.brk::before{top:-1px;left:-1px;border-top:2px solid var(--ember);border-left:2px solid var(--ember)}
+.brk::after{bottom:-1px;right:-1px;border-bottom:2px solid var(--ember);border-right:2px solid var(--ember)}
+
+.proto{background:#000;color:#7A8294;font-family:var(--disp);font-size:.64rem;letter-spacing:.14em;text-transform:uppercase;padding:6px 14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.proto b{color:var(--ember)}
+.proto .sp{margin-left:auto;display:flex;gap:5px;flex-wrap:wrap}
+.proto button{background:transparent;border:1px solid #262A33;color:#7A8294;padding:2px 8px;font-family:var(--disp);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase}
+.proto button[aria-pressed="true"]{background:var(--ember);color:#0A0B0E;border-color:var(--ember)}
+
+/* ── command bar ── */
+.cmd{position:sticky;top:0;z-index:40;background:var(--bg);border-bottom:1px solid var(--line);display:flex;align-items:stretch;height:46px}
+.cmd .mark{display:flex;align-items:center;gap:8px;padding:0 14px;border-right:1px solid var(--line);font-family:var(--disp);font-size:1rem;letter-spacing:.04em;white-space:nowrap}
+.cmd .mark svg{display:block}
+.cmd nav{display:flex;overflow-x:auto;scrollbar-width:none}.cmd nav::-webkit-scrollbar{display:none}
+.cmd nav button{background:none;border:0;border-right:1px solid var(--line2);padding:0 14px;font-family:var(--disp);font-size:.72rem;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);white-space:nowrap}
+.cmd nav button:hover{color:var(--fg);background:var(--s1)}
+.cmd nav button[aria-current="page"]{color:var(--ember);background:var(--s1);box-shadow:inset 0 -2px 0 var(--ember)}
+.cmd .sp{margin-left:auto;display:flex;align-items:center;gap:8px;padding:0 12px;border-left:1px solid var(--line)}
+.srch{display:flex;align-items:center;gap:7px;background:var(--s1);border:1px solid var(--line);padding:4px 9px;min-width:150px;color:var(--fg3);font-size:.78rem}
+.srch kbd{font-family:var(--mono);font-size:.62rem;border:1px solid var(--line);padding:0 4px;margin-left:auto}
+.mode{display:flex;border:1px solid var(--line)}
+.mode button{background:var(--s1);border:0;padding:4px 11px;font-family:var(--disp);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3)}
+.mode button[aria-pressed="true"]{background:var(--ember);color:#0A0B0E}
+.wl{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--s1);padding:4px 9px;font-size:.76rem}
+.lv{width:6px;height:6px;background:var(--mint);flex:none;animation:bl 2.4s ease-in-out infinite}
+@keyframes bl{50%{opacity:.25}}
+
+/* ── 3-zone shell: workspace + tape ── */
+.shell{display:grid;grid-template-columns:1fr 272px;min-height:calc(100vh - 46px)}
+.work{min-width:0;padding:16px 18px 70px}
+.tape{border-left:1px solid var(--line);background:var(--s1);position:sticky;top:46px;height:calc(100vh - 46px);display:flex;flex-direction:column}
+.tape header{padding:9px 12px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.tape .fl{flex:1;overflow-y:auto}
+.tp{display:flex;gap:9px;padding:8px 12px;border-bottom:1px solid var(--line2);font-size:.76rem;align-items:baseline}
+.tp:hover{background:var(--s2)}
+.tp .g{width:3px;align-self:stretch;flex:none}
+.tp .w{flex:1;min-width:0}
+.tp .t{color:var(--fg3);font-family:var(--mono);font-size:.64rem;flex:none}
+.tp em{font-style:normal;color:var(--fg2);font-family:var(--mono);font-size:.7rem}
+.tp.new{animation:slide .4s ease-out}
+@keyframes slide{from{opacity:0;transform:translateY(-7px)}}
+
+.stack{display:flex;flex-direction:column;gap:16px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.btn{font-family:var(--disp);text-transform:uppercase;letter-spacing:.08em;font-size:.74rem;border:1px solid var(--ember);background:var(--ember);color:#0A0B0E;padding:8px 15px;transition:filter .12s}
+.btn:hover{filter:brightness(1.12)}
+.btn.o{background:transparent;color:var(--ember)}
+.btn.q{background:transparent;border-color:var(--line);color:var(--fg2)}
+.btn.q:hover{border-color:var(--fg3);color:var(--fg)}
+.btn.m{background:var(--mint);border-color:var(--mint);color:#06110C}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.btn.sm{padding:4px 10px;font-size:.66rem}
+
+.pane{background:var(--s1);border:1px solid var(--line)}
+.pane>header{padding:9px 13px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+.pane>header .sp{margin-left:auto;display:flex;gap:7px;align-items:center}
+.pane .bd{padding:13px}
+
+/* ── the board ── */
+.board{position:relative;background:var(--s1);border:1px solid var(--line)}
+.board canvas{display:block;width:100%;cursor:crosshair}
+.board .ax{position:absolute;font-family:var(--disp);font-size:.6rem;letter-spacing:.12em;text-transform:uppercase;color:var(--fg3);pointer-events:none}
+.board .ax.y{left:9px;top:8px}
+.board .ax.x{right:11px;bottom:7px}
+.board .ax.p{left:9px;color:var(--fg2)}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--ember);padding:7px 9px;font-size:.72rem;min-width:158px;z-index:5;display:none}
+.tip .h{font-family:var(--disp);text-transform:uppercase;font-size:.74rem;letter-spacing:.06em}
+.tip dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:6px 0 0}
+.tip dt{color:var(--fg3);font-size:.66rem}
+.tip dd{margin:0;text-align:right;font-family:var(--mono);font-size:.68rem}
+.legend{display:flex;gap:12px;flex-wrap:wrap;padding:7px 13px;border-top:1px solid var(--line);font-size:.68rem;color:var(--fg3);align-items:center}
+.legend i{width:9px;height:9px;display:inline-block;margin-right:4px;border-radius:50%}
+
+/* ── the object: one card, two faces ── */
+.obj{perspective:1200px}
+.obj .in{position:relative;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.3,.8,.3,1)}
+.obj.flip .in{transform:rotateY(180deg)}
+.obj .f{backface-visibility:hidden;background:var(--s1);border:1px solid var(--line)}
+.obj .b{position:absolute;inset:0;transform:rotateY(180deg);overflow:auto}
+.obj .art{aspect-ratio:1;background:var(--bg);border-bottom:1px solid var(--line);position:relative}
+.obj canvas.pfp{width:100%;height:100%;display:block}
+.flipb{position:absolute;top:7px;right:7px;z-index:3;background:var(--bg);border:1px solid var(--line);color:var(--fg2);font-family:var(--disp);font-size:.6rem;letter-spacing:.1em;text-transform:uppercase;padding:3px 7px}
+.flipb:hover{border-color:var(--ember);color:var(--ember)}
+.corner{position:absolute;top:7px;left:7px;display:flex;gap:4px;flex-wrap:wrap;max-width:76%}
+
+/* status + rarity */
+.st{font-family:var(--disp);font-size:.6rem;letter-spacing:.11em;text-transform:uppercase;padding:2px 6px;border:1px solid;white-space:nowrap;display:inline-block}
+.st.L{color:var(--amber);border-color:var(--amber)}
+.st.U{color:var(--mint);border-color:var(--mint);background:color-mix(in srgb,var(--mint) 12%,transparent)}
+.st.R{color:var(--fg3);border-color:var(--fg3)}
+.rb{font-family:var(--disp);font-size:.6rem;letter-spacing:.11em;text-transform:uppercase;padding:2px 6px;white-space:nowrap;display:inline-block;color:#0A0B0E}
+.q1{background:var(--r1)}.q2{background:var(--r2)}.q3{background:var(--r3)}.q4{background:var(--r4)}.q5{background:var(--r5);color:#fff}
+.dsc{color:var(--mint);font-family:var(--mono)}
+.prm{color:var(--rose);font-family:var(--mono)}
+
+/* time arc */
+.arc{position:relative;width:34px;height:34px;flex:none}
+.arc svg{transform:rotate(-90deg);display:block}
+.arc span{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--mono);font-size:.56rem;color:var(--fg2)}
+
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(186px,1fr))}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.78rem}
+th{text-align:left;font-family:var(--disp);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--fg3);padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--s1)}
+th.r,td.r{text-align:right}
+td{padding:7px 10px;border-bottom:1px solid var(--line2);white-space:nowrap}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--s2)}
+tbody tr.sel{background:var(--s3);box-shadow:inset 2px 0 0 var(--ember)}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(142px,1fr));border:1px solid var(--line);background:var(--line)}
+.kpi>div{background:var(--s1);padding:10px 13px}
+.kpi .v{font-family:var(--disp);font-size:1.5rem;margin-top:3px;font-variant-numeric:tabular-nums}
+.kpi .d{font-size:.68rem;color:var(--fg3);margin-top:2px}
+
+.dl{display:grid;grid-template-columns:auto 1fr}
+.dl dt{padding:6px 0;border-bottom:1px solid var(--line2);font-size:.72rem;color:var(--fg3);padding-right:18px;white-space:nowrap}
+.dl dd{padding:6px 0;border-bottom:1px solid var(--line2);margin:0;text-align:right;font-family:var(--mono);font-size:.76rem;font-variant-numeric:tabular-nums}
+.note{border-left:2px solid var(--ice);background:color-mix(in srgb,var(--ice) 7%,transparent);padding:9px 11px;font-size:.76rem;color:var(--fg2)}
+.warn{border-left:2px solid var(--amber);background:color-mix(in srgb,var(--amber) 8%,transparent);padding:9px 11px;font-size:.76rem}
+.good{border-left:2px solid var(--mint);background:color-mix(in srgb,var(--mint) 8%,transparent);padding:9px 11px;font-size:.76rem}
+.cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
+.f3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:13px}
+.field input,.field select{font:inherit;font-family:var(--mono);padding:8px 10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);width:100%}
+.seg{display:inline-flex;border:1px solid var(--line);flex-wrap:wrap}
+.seg button{background:var(--s1);border:0;border-right:1px solid var(--line2);padding:6px 12px;font-family:var(--disp);font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;color:var(--fg3)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--ember);color:#0A0B0E}
+.steps{display:flex;border-bottom:1px solid var(--line);overflow-x:auto}
+.steps div{padding:7px 13px;font-family:var(--disp);font-size:.68rem;letter-spacing:.09em;text-transform:uppercase;color:var(--fg3);border-bottom:2px solid transparent;white-space:nowrap}
+.steps div.on{color:var(--ember);border-bottom-color:var(--ember)}
+.sk{background:var(--s2);height:11px;animation:pl 1.2s ease-in-out infinite alternate}
+@keyframes pl{to{opacity:.4}}
+.empty{text-align:center;padding:44px 18px;color:var(--fg3)}
+.err{border:1px solid var(--rose);background:color-mix(in srgb,var(--rose) 9%,transparent);color:var(--rose);padding:11px 13px;display:flex;gap:10px}
+.toast{position:fixed;right:18px;bottom:18px;z-index:70;display:flex;flex-direction:column;gap:8px}
+.tst{background:var(--s1);border:1px solid var(--line);border-left:3px solid var(--mint);padding:10px 13px;min-width:250px;animation:slide .3s ease-out;font-size:.8rem}
+.tst.p{border-left-color:var(--amber)}.tst.e{border-left-color:var(--rose)}
+.modal{position:fixed;inset:0;background:rgba(5,6,9,.82);display:grid;place-items:center;z-index:80;padding:18px}
+.modal .box{background:var(--s1);border:1px solid var(--line);max-width:410px;width:100%}
+.wls button{display:flex;align-items:center;gap:11px;width:100%;padding:11px 15px;background:none;border:0;border-top:1px solid var(--line2);text-align:left}
+.wls button:hover{background:var(--s2)}
+.wi{width:26px;height:26px;border:1px solid var(--line);display:grid;place-items:center;font-family:var(--disp);font-size:.62rem;flex:none;background:var(--s2)}
+.spn{width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--ember);border-radius:50%;animation:sp .65s linear infinite;flex:none;display:inline-block}
+@keyframes sp{to{transform:rotate(360deg)}}
+.hero{padding:34px 0 24px;border-bottom:1px solid var(--line);margin-bottom:16px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+body.mob .shell{grid-template-columns:1fr;max-width:400px;margin:14px auto;border:9px solid #1B1F27;min-height:740px}
+body.mob .tape{display:none}
+body.mob .cols,body.mob .f3{grid-template-columns:1fr}
+body.mob .grid{grid-template-columns:1fr 1fr}
+body.mob .cmd{max-width:400px;margin:0 auto}
+@media (max-width:1080px){.shell{grid-template-columns:1fr}.tape{display:none}}
+@media (max-width:760px){.cols,.f3{grid-template-columns:1fr}.work{padding:12px}}
+</style>
+
+<div class="proto"><span><b>Prototype</b> — Direction C · PAR</span><span>Sample data · no wallet · no chain</span>
+ <span class="sp"><button id="tM" aria-pressed="false">Mobile</button><button id="tS" aria-pressed="false">States</button><button id="tT">Theme</button></span></div>
+<div id="sb" hidden style="padding:6px 14px;border-bottom:1px solid var(--line);background:var(--s1);display:flex;gap:9px;align-items:center;flex-wrap:wrap">
+ <span class="lbl">State</span><span class="seg" id="segS">
+ <button data-s="ready" aria-pressed="true">Ready</button><button data-s="loading">Loading</button><button data-s="empty">Empty</button><button data-s="error">Error</button><button data-s="pending">Pending</button></span></div>
+
+<div class="cmd">
+ <span class="mark"><svg width="19" height="19" viewBox="0 0 24 24" fill="none"><path d="M4 8V6a8 8 0 0 1 16 0v2" stroke="var(--ember)" stroke-width="2.4"/><rect x="3" y="9" width="18" height="13" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="15.5" r="2.4" fill="var(--ember)"/></svg>PHEW RUN</span>
+ <nav id="nav"></nav>
+ <span class="sp">
+  <span class="srch">⌕ Search mint, collection, position <kbd>⌘K</kbd></span>
+  <span class="mode" id="mode"><button data-m="explore" aria-pressed="true">Explore</button><button data-m="pro">Pro</button></span>
+  <span class="wl"><span class="lv"></span><span class="n" style="font-size:.72rem">7xKX…9fQa</span></span>
+  <button class="btn o sm" id="bw">Wallet</button>
+ </span>
+</div>
+
+<div class="shell">
+ <div class="work"><div id="view"></div></div>
+ <aside class="tape"><header><span class="lv"></span><span class="lbl">Live tape</span><span class="lbl" style="margin-left:auto" id="tpc">0</span></header><div class="fl" id="tp"></div></aside>
+</div>
+<div class="toast" id="toast"></div><div id="modal"></div>
+
+<script>
+/* ───────── data. par = what it redeems for. market = what it costs. ───────── */
+const RB={Common:1,Rare:2,Epic:3,Legendary:4,Mythic:5};
+function mk(id,sym,coll,amt,par,mkt,days,band,tier,state,seed,extra){
+ const o={id,sym,coll,amt,par,mkt,days,band,tier,state,seed,...extra};
+ o.prem=mkt?((mkt/par-1)*100):null;
+ o.ytu=(mkt&&days>0&&mkt<par)?((Math.pow(par/mkt,365/days)-1)*100):(mkt&&days===0&&mkt<par?Infinity:null);
+ return o;
+}
+const MINE=[
+ mk("PR-00412","BONK","BONK Vault Keepers","12,500,000",4812.40,4390,472,"Legendary","Diamond","LOCKED",412,{mint:"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",unlock:"14 Mar 2027",made:"14 Mar 2026",total:730,type:"Token Lock"}),
+ mk("PR-00587","JUP","Jupiter Wayfarers","4,200",2058.00,2210,0,"Epic","Gold","UNLOCKED",587,{mint:"JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",unlock:"20 Nov 2026",made:"20 May 2026",total:184,type:"Token Lock"}),
+ mk("PR-00901","WIF","Phew Run Genesis","850",1139.50,1062,36,"Rare","Silver","LOCKED",901,{mint:"EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",unlock:"02 Jan 2027",made:"02 Jul 2026",total:184,type:"Token Lock"}),
+ mk("PR-01044","PYTH","Phew Run Genesis","25,000",3100.00,null,0,"Common","Bronze","REDEEMED",1044,{mint:"HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3",unlock:"08 Nov 2026",made:"08 Feb 2026",total:273,type:"Token Lock",red:"08 Nov 2026"}),
+ mk("PR-01120","SOL–USDC","Phew Run Genesis","Full-range CLMM",18402.10,19240,551,"Mythic","Diamond","LOCKED",1120,{mint:"CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",unlock:"01 Jun 2027",made:"01 Jun 2026",total:730,type:"LP Lock · CLMM",fees:412.80,coupon:true})
+];
+/* market book — other people's positions, deterministic */
+const SYMS=["BONK","JUP","WIF","PYTH","JTO","RAY","SOL–USDC"];
+const BANDS=["Common","Rare","Epic","Legendary","Mythic"];
+const TIERS=["Bronze","Silver","Gold","Diamond"];
+const BOOK=[];let _s=99;const rnd=()=>(_s=_s*48271%2147483647)/2147483647;
+for(let i=0;i<26;i++){
+ const par=Math.round((400+rnd()*9000)*100)/100;
+ const days=Math.round(rnd()*rnd()*540);
+ const b=BANDS[Math.min(4,Math.floor(Math.pow(rnd(),2.1)*5))];
+ const rp=RB[b]>=4?(1+rnd()*.14):(rnd()*.22-.13);
+ const mkt=Math.round(par*(1+rp)*100)/100;
+ BOOK.push(mk("PR-0"+(1200+i*37),SYMS[i%SYMS.length],i%4?"Phew Run Genesis":"BONK Vault Keepers",
+  (Math.round(par*3)).toLocaleString(),par,mkt,days,b,TIERS[Math.min(3,Math.floor(par/2600))],days?"LOCKED":"UNLOCKED",1200+i*37,
+  {mint:"—",unlock:days?"+"+days+"d":"now",made:"—",total:Math.max(days,30),type:i%7===6?"LP Lock · CLMM":"Token Lock",coupon:i%7===6}));
+}
+const ALL=[...MINE,...BOOK];
+const COLLS=[
+ {n:"BONK Vault Keepers",mint:"DezXAZ…B263",items:1284,listed:84,floor:1.92,vol:412,seed:7,band:"Legendary",chg:+18.4},
+ {n:"Jupiter Wayfarers",mint:"JUPyiw…DvCN",items:842,listed:41,floor:2.64,vol:188,seed:19,band:"Epic",chg:+6.1},
+ {n:"Phew Run Genesis",mint:"house",items:9420,listed:502,floor:0.71,vol:960,seed:31,band:"Rare",chg:-2.3}
+];
+const EV=[["lock","Locked","12.5M BONK","7xKX…9fQa"],["unlock","Unlocked","PR-00587 · $2,058","4kQz…Lm2v"],
+ ["buy","Bought","PR-01348 @ 0.94× par","9vBn…Rt4s"],["redeem","Redeemed","$3,100 PYTH","2pLc…Xw8h"],
+ ["list","Listed","Mythic @ 1.05× par","6dFg…Ky1m"],["fee","Fees claimed","$412.80 USDC","8sQw…Zn3p"],
+ ["mint","Minted","Legendary pulled","3hYt…Pq7k"],["lock","Locked","4,200 JUP","5nMd…Vb2x"]];
+const EVC={lock:"var(--ember)",unlock:"var(--mint)",buy:"var(--ice)",redeem:"var(--mint)",list:"var(--amber)",fee:"var(--mint)",mint:"var(--r5)"};
+const NAV=[["board","Board"],["explore","Explore"],["market","Market"],["port","Portfolio"],["lock","Lock"],["lp","LP Lock"],["coll","Collections"],["hist","History"],["prof","Profile"],["land","Landing"]];
+let screen="board",st="ready",mode="explore",sel=null,flip=new Set();
+const $=s=>document.querySelector(s);
+const fm=v=>v==null?"—":"$"+v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const stC={LOCKED:"L",UNLOCKED:"U",REDEEMED:"R"};
+const stT={LOCKED:"Locked",UNLOCKED:"Unlocked",REDEEMED:"Redeemed"};
+const stEl=s=>`<span class="st ${stC[s]}">${stT[s]}</span>`;
+const rbEl=b=>`<span class="rb q${RB[b]}">${b}</span>`;
+const premEl=p=>p==null?'<span style="color:var(--fg3)">—</span>':`<span class="${p<0?"dsc":"prm"}">${p>0?"+":""}${p.toFixed(1)}%</span>`;
+const ytuEl=y=>y==null?'<span style="color:var(--fg3)">—</span>':y===Infinity?'<span class="dsc">instant</span>':`<span class="dsc">${y.toFixed(1)}%</span>`;
+
+/* ───────── pfp art: deterministic, abstract, rarity-legible ───────── */
+function pfp(cv,seed,band){
+ const dpr=Math.min(devicePixelRatio||1,2),W=cv.clientWidth||200,H=cv.clientHeight||W;
+ cv.width=W*dpr;cv.height=H*dpr;const c=cv.getContext("2d");c.scale(dpr,dpr);
+ let s=(seed*2654435761)%2147483647;const r=()=>(s=s*48271%2147483647)/2147483647;
+ const css=getComputedStyle(document.documentElement);
+ const P=css.getPropertyValue("--r"+RB[band]).trim();
+ c.fillStyle=css.getPropertyValue("--bg").trim();c.fillRect(0,0,W,H);
+ const u=W/100;
+ c.save();c.translate(W/2,H/2);
+ for(let i=0;i<5;i++){c.beginPath();c.arc(0,0,(18+i*9)*u/2.2,r()*6,r()*6+2.1);
+  c.strokeStyle=P;c.globalAlpha=.16+i*.05;c.lineWidth=1.6*u/2.2;c.stroke();}
+ c.globalAlpha=1;
+ c.beginPath();
+ for(let a=0;a<=Math.PI*2+.01;a+=.26){const k=(22+Math.sin(a*3+seed)*7+r()*3)*u/2.2;c.lineTo(Math.cos(a)*k,Math.sin(a)*k);}
+ c.closePath();c.fillStyle=P;c.globalAlpha=.9;c.fill();c.globalAlpha=1;
+ c.lineWidth=2*u/2.2;c.strokeStyle=css.getPropertyValue("--bg").trim();c.stroke();
+ c.fillStyle=css.getPropertyValue("--bg").trim();
+ const e=4.2*u/2.2;
+ c.beginPath();c.ellipse(-7*u/2.2,-3*u/2.2,e,e*(1+r()*.5),0,0,7);c.fill();
+ c.beginPath();c.ellipse(7*u/2.2,-3*u/2.2,e,e*(1+r()*.5),0,0,7);c.fill();
+ if(RB[band]>=4){for(let i=0;i<3;i++){c.beginPath();c.arc(0,0,(34+i*5)*u/2.2,-.5,.5);c.strokeStyle=P;c.globalAlpha=.7-i*.2;c.lineWidth=2*u/2.2;c.stroke();}}
+ c.restore();c.globalAlpha=1;
+ for(let i=0;i<14;i++){c.fillStyle=P;c.globalAlpha=.45;c.fillRect(r()*W,r()*H,1.6*u/2.2,1.6*u/2.2);}
+ c.globalAlpha=1;
+ /* reticle corners */
+ c.strokeStyle=P;c.lineWidth=1.4;c.globalAlpha=.6;const m=7;
+ [[m,m,1,1],[W-m,m,-1,1],[m,H-m,1,-1],[W-m,H-m,-1,-1]].forEach(([x,y,dx,dy])=>{
+  c.beginPath();c.moveTo(x+dx*9,y);c.lineTo(x,y);c.lineTo(x,y+dy*9);c.stroke();});
+ c.globalAlpha=1;
+}
+const paint=()=>document.querySelectorAll("canvas.pfp").forEach(c=>pfp(c,+c.dataset.seed,c.dataset.band));
+
+/* ───────── THE BOARD — x: days to maturity · y: premium/discount to par ───────── */
+let bPts=[];
+function drawBoard(cv,data){
+ const dpr=Math.min(devicePixelRatio||1,2),W=cv.clientWidth,H=320;
+ cv.width=W*dpr;cv.height=H*dpr;cv.style.height=H+"px";
+ const c=cv.getContext("2d");c.scale(dpr,dpr);
+ const css=getComputedStyle(document.documentElement);
+ const L=46,R=14,T=16,B=26,pw=W-L-R,ph=H-T-B;
+ const xmax=600,ylim=22;
+ const X=d=>L+Math.min(d,xmax)/xmax*pw, Y=p=>T+ph/2-(Math.max(-ylim,Math.min(ylim,p))/ylim)*(ph/2-8);
+ c.clearRect(0,0,W,H);
+ c.strokeStyle=css.getPropertyValue("--line2").trim();c.lineWidth=1;
+ for(let p=-20;p<=20;p+=10){c.beginPath();c.moveTo(L,Y(p));c.lineTo(W-R,Y(p));c.stroke();
+  c.fillStyle=css.getPropertyValue("--fg3").trim();c.font="10px "+css.getPropertyValue("--mono");c.textAlign="right";
+  c.fillText((p>0?"+":"")+p+"%",L-6,Y(p)+3);}
+ for(let d=0;d<=600;d+=100){c.beginPath();c.moveTo(X(d),T);c.lineTo(X(d),H-B);c.stroke();
+  c.textAlign="center";c.fillStyle=css.getPropertyValue("--fg3").trim();c.fillText(d+"d",X(d),H-9);}
+ /* THE PAR LINE */
+ c.strokeStyle=css.getPropertyValue("--fg2").trim();c.lineWidth=1.6;c.setLineDash([5,4]);
+ c.beginPath();c.moveTo(L,Y(0));c.lineTo(W-R,Y(0));c.stroke();c.setLineDash([]);
+ c.fillStyle=css.getPropertyValue("--fg2").trim();c.font="600 10px "+css.getPropertyValue("--disp");c.textAlign="left";
+ c.fillText("PAR",L+4,Y(0)-5);
+ bPts=[];
+ data.filter(p=>p.mkt&&p.state!=="REDEEMED").forEach(p=>{
+  const x=X(p.days),y=Y(p.prem),rr=Math.max(4,Math.min(15,Math.sqrt(p.par)/11));
+  const col=css.getPropertyValue("--r"+RB[p.band]).trim();
+  c.beginPath();c.arc(x,y,rr,0,7);c.fillStyle=col;c.globalAlpha=sel===p.id?1:.74;c.fill();
+  c.globalAlpha=1;c.lineWidth=sel===p.id?2.4:1.2;
+  c.strokeStyle=p.state==="UNLOCKED"?css.getPropertyValue("--mint").trim():css.getPropertyValue("--line").trim();
+  if(sel===p.id)c.strokeStyle=css.getPropertyValue("--ember").trim();
+  c.stroke();
+  if(p.mine){c.beginPath();c.arc(x,y,rr+4,0,7);c.strokeStyle=css.getPropertyValue("--ember").trim();c.lineWidth=1;c.globalAlpha=.75;c.stroke();c.globalAlpha=1;}
+  bPts.push({x,y,r:rr+3,p});
+ });
+}
+function boardHTML(data,title,sub){
+ return `<div class="pane"><header><h2>${title}</h2><span class="lbl">${sub}</span>
+  <span class="sp"><span class="seg"><button aria-pressed="true">All</button><button>Discount</button><button>Unlocked</button><button>Coupon</button></span></span></header>
+ <div class="board" id="bw1"><canvas id="bcv"></canvas>
+  <span class="ax y">▲ Premium to par</span><span class="ax y" style="top:auto;bottom:30px">▼ Discount to par</span>
+  <span class="ax x">Days to maturity ▸</span><div class="tip" id="tip"></div></div>
+ <div class="legend"><span><i style="background:var(--r1)"></i>Common</span><span><i style="background:var(--r2)"></i>Rare</span>
+  <span><i style="background:var(--r3)"></i>Epic</span><span><i style="background:var(--r4)"></i>Legendary</span><span><i style="background:var(--r5)"></i>Mythic</span>
+  <span style="margin-left:auto">○ size = principal · <span style="color:var(--mint)">green ring</span> = redeemable now · <span style="color:var(--ember)">orange ring</span> = yours</span></div></div>`;
+}
+function wireBoard(data){
+ const cv=$("#bcv");if(!cv)return;
+ const paintB=()=>drawBoard(cv,data);paintB();
+ if(!window._ro){window._ro=new ResizeObserver(()=>{const c=$("#bcv");if(c)drawBoard(c,window._bd||[])});}
+ window._bd=data;window._ro.disconnect();window._ro.observe(cv.parentElement);
+ const tip=$("#tip");
+ cv.onmousemove=e=>{const b=cv.getBoundingClientRect(),mx=e.clientX-b.left,my=e.clientY-b.top;
+  const hit=bPts.find(q=>Math.hypot(q.x-mx,q.y-my)<q.r);
+  if(hit){const p=hit.p;tip.style.display="block";
+   tip.style.left=Math.min(mx+12,b.width-176)+"px";tip.style.top=Math.max(4,my-64)+"px";
+   tip.innerHTML=`<div class="h">${p.id} · ${p.sym}</div><dl>
+    <dt>Par</dt><dd>${fm(p.par)}</dd><dt>Market</dt><dd>${fm(p.mkt)}</dd>
+    <dt>vs par</dt><dd>${premEl(p.prem)}</dd><dt>Matures</dt><dd>${p.days}d</dd>
+    <dt>YTU</dt><dd>${ytuEl(p.ytu)}</dd></dl>`;
+   cv.style.cursor="pointer";}
+  else{tip.style.display="none";cv.style.cursor="crosshair"}};
+ cv.onmouseleave=()=>{tip.style.display="none"};
+ cv.onclick=e=>{const b=cv.getBoundingClientRect(),mx=e.clientX-b.left,my=e.clientY-b.top;
+  const hit=bPts.find(q=>Math.hypot(q.x-mx,q.y-my)<q.r);
+  if(hit){sel=hit.p.id;screen="pos";render()}};
+}
+
+/* ───────── the object: one card, two faces ───────── */
+function obj(p,big){
+ const f=flip.has(p.id)?" flip":"";
+ const pct=p.total?Math.max(0,Math.min(1,1-p.days/p.total)):1;
+ return `<div class="obj${f}" data-obj="${p.id}" style="${big?"":"min-height:252px"}"><div class="in">
+ <div class="f">
+  <div class="art"><canvas class="pfp" data-seed="${p.seed}" data-band="${p.band}"></canvas>
+   <div class="corner">${rbEl(p.band)}${stEl(p.state)}</div>
+   <button class="flipb" data-flip="${p.id}">Terms ⇄</button></div>
+  <div style="padding:9px 11px">
+   <div style="font-family:var(--disp);text-transform:uppercase;font-size:.82rem">${p.coll.replace("Phew Run ","")} #${p.seed}</div>
+   <div class="row" style="gap:7px;margin-top:6px;font-size:.72rem">
+    <span class="lbl">Par</span><span class="n">${fm(p.par)}</span>
+    <span style="margin-left:auto">${premEl(p.prem)}</span></div>
+  </div>
+ </div>
+ <div class="f b" style="padding:11px">
+  <div class="row" style="gap:8px"><span class="lbl">${p.id}</span>
+   <button class="flipb" style="position:static;margin-left:auto" data-flip="${p.id}">Art ⇄</button></div>
+  <dl class="dl" style="margin-top:8px">
+   <dt>Asset</dt><dd>${p.sym}</dd>
+   <dt>Principal</dt><dd>${p.amt}</dd>
+   <dt>Par value</dt><dd>${fm(p.par)}</dd>
+   <dt>Market</dt><dd>${fm(p.mkt)}</dd>
+   <dt>vs par</dt><dd>${premEl(p.prem)}</dd>
+   <dt>Yield to unlock</dt><dd>${ytuEl(p.ytu)}</dd>
+   <dt>Matures</dt><dd>${p.unlock}</dd>
+   <dt>Tier</dt><dd>${p.tier}</dd>
+   ${p.coupon?`<dt>Coupon</dt><dd class="dsc">fees accrue</dd>`:""}
+  </dl>
+  <div class="row" style="margin-top:9px"><div class="arc">
+   <svg width="34" height="34"><circle cx="17" cy="17" r="14" fill="none" stroke="var(--line)" stroke-width="3"/>
+   <circle cx="17" cy="17" r="14" fill="none" stroke="${p.state==="UNLOCKED"?"var(--mint)":"var(--amber)"}" stroke-width="3"
+    stroke-dasharray="${(pct*88).toFixed(1)} 88"/></svg><span>${Math.round(pct*100)}%</span></div>
+   <span style="font-size:.72rem;color:var(--fg2)">${p.state==="UNLOCKED"?"Redeemable now":p.days+" days remaining"}</span></div>
+ </div></div></div>`;
+}
+
+/* ───────── screens ───────── */
+const S={};
+S.land=()=>`<div class="hero">
+ <div class="row" style="gap:7px"><span class="st U">Lock</span><span class="st L">Trade</span><span class="st U">Unlock</span></div>
+ <h1 style="margin-top:10px">Every lock is a bond<br>with a face you can flex.</h1>
+ <p style="max-width:58ch;color:var(--fg2);margin:12px 0 16px;font-size:1rem">Phew Run positions redeem for a known amount on a known date. That gives them a <strong style="color:var(--fg)">par value</strong> — so they trade at a premium or a discount, like any fixed-maturity instrument. Nobody else can price an NFT this way, because no other NFT is worth anything on its own.</p>
+ <div class="row"><button class="btn" data-go="lock">Create a lock</button><button class="btn q" data-go="market">Open the board</button></div>
+</div>
+${boardHTML(ALL,"Live market board","every listed position, priced against par")}
+<div class="f3" style="margin-top:14px">
+ <div class="pane"><div class="bd"><span class="lbl">Trading below par</span><div style="font-family:var(--disp);font-size:1.7rem;color:var(--mint);margin-top:4px">14</div>
+  <div style="font-size:.72rem;color:var(--fg3)">positions redeem for more than they cost</div></div></div>
+ <div class="pane"><div class="bd"><span class="lbl">Best yield to unlock</span><div style="font-family:var(--disp);font-size:1.7rem;color:var(--mint);margin-top:4px">31.4%</div>
+  <div style="font-size:.72rem;color:var(--fg3)">annualised · 88 days · Rare</div></div></div>
+ <div class="pane"><div class="bd"><span class="lbl">Redeemable right now</span><div style="font-family:var(--disp);font-size:1.7rem;margin-top:4px">$184,200</div>
+  <div style="font-size:.72rem;color:var(--fg3)">no waiting period, no approval</div></div></div>
+</div>
+<div class="note" style="margin-top:14px"><strong>Par is not market.</strong> Par is what the vault pays out. Market is what a buyer will pay for the artwork plus that claim. We never add them together, and we never show a floor price where no listings exist.</div>`;
+
+S.board=()=>{const mine=MINE.map(p=>({...p,mine:true}));
+ return `${kpis()}
+ ${boardHTML([...mine,...BOOK],"Your positions on the board","orange ring = yours")}
+ <div class="cols" style="margin-top:14px">
+  <div class="pane"><header><h2>Positions</h2><span class="sp seg"><button aria-pressed="${mode==="explore"}">Cards</button><button aria-pressed="${mode==="pro"}">Table</button></span></header>
+   ${mode==="pro"?tbl(MINE):`<div class="bd"><div class="grid">${MINE.map(p=>obj(p)).join("")}</div></div>`}</div>
+  <div class="stack">
+   <div class="pane"><header><h3>Maturity ladder</h3></header><div class="bd stack" style="gap:7px">
+    ${MINE.filter(p=>p.state!=="REDEEMED").sort((a,b)=>a.days-b.days).map(p=>{const w=Math.min(100,p.days/600*100);
+     return `<div><div class="row" style="gap:6px;font-size:.72rem"><span class="n">${p.sym}</span><span style="margin-left:auto" class="n">${p.days?p.days+"d":"now"}</span></div>
+     <div style="height:6px;background:var(--s3);margin-top:3px"><div style="width:${Math.max(3,w)}%;height:100%;background:${p.days?"var(--amber)":"var(--mint)"}"></div></div></div>`}).join("")}
+   </div></div>
+   <div class="pane"><header><h3>Claimable</h3></header><div class="bd">
+    <div class="row"><div><div style="font-family:var(--disp);font-size:1.5rem;color:var(--mint)">$412.80</div><div style="font-size:.7rem;color:var(--fg3)">PR-01120 · CLMM coupon</div></div>
+    <button class="btn m sm" style="margin-left:auto" data-act="claim">Claim</button></div></div></div>
+  </div>
+ </div>`};
+
+const kpis=()=>`<div class="kpi">
+ <div><span class="lbl">Par value held</span><div class="v">$29,512</div><div class="d">what the vaults owe you</div></div>
+ <div><span class="lbl">Market value</span><div class="v">$26,902</div><div class="d"><span class="dsc">−8.8% to par</span></div></div>
+ <div><span class="lbl">Redeemable now</span><div class="v" style="color:var(--mint)">$2,058</div><div class="d">1 position</div></div>
+ <div><span class="lbl">Weighted maturity</span><div class="v">418d</div><div class="d">longest 551d</div></div>
+ <div><span class="lbl">Coupon accrued</span><div class="v" style="color:var(--mint)">$412.80</div><div class="d">CLMM only</div></div>
+</div>`;
+
+function tbl(data,extra){return `<div class="tw"><table><thead><tr>
+ <th>Position</th><th>Asset</th><th class="r">Principal</th><th class="r">Par</th><th class="r">Market</th><th class="r">vs par</th><th class="r">YTU</th><th class="r">Matures</th><th>State</th><th>Rarity</th>${extra?"<th></th>":""}
+</tr></thead><tbody>
+${data.map(p=>`<tr data-pos="${p.id}" class="${sel===p.id?"sel":""}">
+ <td class="n">${p.id}</td><td><strong>${p.sym}</strong><div style="font-size:.66rem;color:var(--fg3)">${p.type}</div></td>
+ <td class="r n">${p.amt}</td><td class="r n">${fm(p.par)}</td><td class="r n">${fm(p.mkt)}</td>
+ <td class="r">${premEl(p.prem)}</td><td class="r">${ytuEl(p.ytu)}</td>
+ <td class="r n">${p.state==="UNLOCKED"?'<span class="dsc">now</span>':p.days+"d"}</td>
+ <td>${stEl(p.state)}</td><td>${rbEl(p.band)}</td>
+ ${extra?`<td><button class="btn sm o" data-pos="${p.id}">Buy</button></td>`:""}</tr>`).join("")}
+</tbody></table></div>`}
+
+S.explore=()=>`<div class="row"><h1 style="font-size:1.5rem">Explore</h1>
+ <span class="seg" style="margin-left:auto"><button aria-pressed="true">Below par</button><button>Unlocked</button><button>Coupon</button><button>Mythic</button><button>New</button></span></div>
+ ${boardHTML(BOOK,"Discovery board","click any dot to open the position")}
+ <div class="pane" style="margin-top:14px"><header><h2>Recently listed</h2><span class="sp lbl">${BOOK.length} live</span></header>
+  <div class="bd"><div class="grid">${BOOK.slice(0,10).map(p=>obj(p)).join("")}</div></div></div>`;
+
+S.market=()=>`<div class="row"><h1 style="font-size:1.5rem">Market</h1>
+ <span class="seg" style="margin-left:auto"><button aria-pressed="${mode==="explore"}" data-m="explore">Cards</button><button aria-pressed="${mode==="pro"}" data-m="pro">Table</button></span></div>
+ ${boardHTML(BOOK,"Order board","x = maturity · y = premium/discount to par")}
+ <div class="pane" style="margin-top:14px"><header><h2>Open listings</h2>
+  <span class="sp"><span class="lbl">Fee 1.5% · enforced on-chain</span></span></header>
+  ${mode==="pro"?tbl(BOOK,true):`<div class="bd"><div class="grid">${BOOK.map(p=>obj(p)).join("")}</div></div>`}</div>
+ <div class="cols" style="margin-top:14px">
+  <div class="good"><strong>Escrow protects the buyer.</strong> Listing moves the NFT into escrow, so a seller cannot redeem the position out from under a live listing. Settlement re-reads chain state before it completes.</div>
+  <div class="warn"><strong>Buying elsewhere?</strong> On external marketplaces a seller <em>can</em> redeem an unlocked position while listed, leaving an emptied NFT. Verify on-chain first.</div>
+ </div>`;
+
+S.port=()=>{const g=s=>MINE.filter(p=>p.state===s);
+ return `${kpis()}
+ <div class="pane" style="margin-top:14px"><header><h2>Portfolio</h2>
+  <span class="sp seg"><button aria-pressed="${mode==="explore"}" data-m="explore">Cards</button><button aria-pressed="${mode==="pro"}" data-m="pro">Table</button></span></header>
+  ${mode==="pro"?tbl(MINE):`<div class="bd stack">
+   ${["UNLOCKED","LOCKED","REDEEMED"].map(s=>{const l=g(s);return l.length?`<div><div class="row" style="margin-bottom:8px">${stEl(s)}<span class="lbl">${l.length}</span>
+    ${s==="UNLOCKED"?'<button class="btn m sm" style="margin-left:auto" data-go="redeem">Redeem all</button>':""}</div>
+    <div class="grid">${l.map(p=>obj(p)).join("")}</div></div>`:""}).join("")}</div>`}</div>`};
+
+S.lock=()=>`<div class="row"><h1 style="font-size:1.5rem">Create a token lock</h1></div>
+<div class="steps" style="margin:12px 0"><div class="on">1 Asset</div><div>2 Terms</div><div>3 Collection</div><div>4 Sign</div></div>
+<div class="cols">
+ <div class="pane"><div class="bd">
+  <div class="field"><span class="lbl">Token mint</span><select><option>BONK — DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263</option><option>JUP — JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN</option></select>
+   <span style="font-size:.7rem;color:var(--fg3)">Resolved by mint address. Tickers are never identifiers.</span></div>
+  <div class="field"><span class="lbl">Amount</span><input value="12,500,000"><span style="font-size:.7rem;color:var(--fg3)">Balance 41,200,000 BONK · ≈ $4,812.40</span></div>
+  <div class="field"><span class="lbl">Maturity</span><span class="seg"><button>None</button><button>30d</button><button>90d</button><button aria-pressed="true">12m</button><button>Custom</button></span>
+   <span style="font-size:.7rem;color:var(--fg3)">Matures 27 Nov 2027. Immutable — it cannot be extended or shortened by anyone, including Phew Run.</span></div>
+  <div class="note"><strong>Zero maturity is valid.</strong> Pick “None” and the position is redeemable the instant it mints, while still minting a full collectible.</div>
+ </div></div>
+ <div class="pane"><header><h3>Terms</h3><span class="sp st L">Diamond tier</span></header><div class="bd">
+  <dl class="dl"><dt>You deposit</dt><dd>12,500,000 BONK</dd><dt>Par at maturity</dt><dd>12,500,000 BONK</dd>
+   <dt>Matures</dt><dd>27 Nov 2027</dd><dt>Creation fee</dt><dd>0.08 SOL</dd>
+   <dt>Network + mint</dt><dd>≈0.007 SOL</dd><dt>Redemption fee</dt><dd class="dsc">none</dd></dl>
+  <div class="good" style="margin-top:10px">Fees are charged in SOL and never deducted from principal. Par equals your deposit, exactly.</div>
+  <div style="margin-top:12px"><span class="lbl">Rarity odds · Diamond</span>
+   <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin-top:5px">
+   ${[["Com","44"],["Rare","30"],["Epic","15"],["Leg","9.5"],["Myth","1.5"]].map((o,i)=>`<div style="border:1px solid var(--line);padding:5px 2px;text-align:center;background:var(--s2)">
+    <div style="font-size:.58rem;color:var(--fg3)">${o[0]}</div><div class="n" style="font-size:.78rem;color:var(--r${i+1})">${o[1]}%</div></div>`).join("")}</div>
+   <div style="font-size:.68rem;color:var(--fg3);margin-top:5px">Rarity is cosmetic. It cannot change par, maturity, or who may redeem.</div></div>
+  <button class="btn" style="width:100%;margin-top:12px" data-act="sign">Review &amp; sign</button>
+ </div></div>
+</div>`;
+
+S.lp=()=>`<div class="row"><h1 style="font-size:1.5rem">LP lock</h1><span class="st L" style="margin-left:auto">V1.5 · under audit</span></div>
+<div class="warn" style="margin:12px 0">Specified and built, not yet live. This is the intended flow.</div>
+<div class="cols">
+ <div class="pane" style="opacity:.58"><div class="bd">
+  <div class="field"><span class="lbl">Protocol</span><select disabled><option>Raydium CLMM — full range only</option><option>Raydium CPMM — principal only</option></select></div>
+  <div class="field"><span class="lbl">Position NFT</span><select disabled><option>SOL–USDC · full range · $18,402</option></select></div>
+  <div class="field"><span class="lbl">Maturity</span><span class="seg"><button disabled aria-pressed="true">12m</button></span></div>
+ </div></div>
+ <div class="pane"><header><h3>Which products pay a coupon</h3></header><div class="bd">
+  <dl class="dl"><dt>CLMM lock</dt><dd class="dsc">coupon — fees claimable</dd>
+   <dt>CPMM lock</dt><dd>zero-coupon</dd><dt>Token lock</dt><dd>zero-coupon</dd></dl>
+  <div class="warn" style="margin-top:10px">A concentrated position earns <strong>nothing</strong> outside its range, so its coupon can silently go to zero. V1.5 accepts full-range positions only.</div>
+ </div></div>
+</div>`;
+
+S.pos=()=>{const p=ALL.find(x=>x.id===sel)||MINE[0],open=p.state==="UNLOCKED";
+ return `<div class="row"><div><span class="lbl">${p.type}</span><h1 style="font-size:1.6rem;margin-top:3px">${p.id}</h1></div>
+ <span class="row" style="margin-left:auto">${stEl(p.state)}${rbEl(p.band)}<span class="st L">${p.tier}</span></span></div>
+ ${open?`<div class="pane" style="border-color:var(--mint);margin-top:12px"><div class="bd row">
+  <div style="flex:1;min-width:220px"><h2 style="color:var(--mint)">Redeemable now</h2>
+  <p style="margin:4px 0 0;color:var(--fg2);font-size:.8rem">Matured ${p.unlock}. You hold the NFT, so the vault pays you on demand — no waiting period, no approval, and no admin able to stop it.</p></div>
+  <button class="btn m" data-go="redeem">Redeem ${fm(p.par)}</button></div></div>`:""}
+ <div class="cols" style="margin-top:12px">
+  <div class="stack">
+   <div class="pane"><header><h2>Instrument</h2><span class="sp lbl">on-chain · authoritative</span></header><div class="bd">
+    <div class="f3" style="gap:9px;margin-bottom:11px">
+     <div style="border:1px solid var(--line);padding:8px"><span class="lbl">Par</span><div class="n" style="font-size:1.1rem;margin-top:2px">${fm(p.par)}</div></div>
+     <div style="border:1px solid var(--line);padding:8px"><span class="lbl">Market</span><div class="n" style="font-size:1.1rem;margin-top:2px">${fm(p.mkt)}</div></div>
+     <div class="brk" style="border:1px solid var(--line);padding:8px"><span class="lbl">vs par</span><div style="font-size:1.1rem;margin-top:2px">${premEl(p.prem)}</div></div>
+    </div>
+    <dl class="dl">
+     <dt>Underlying</dt><dd>${p.amt} ${p.sym}</dd>
+     <dt>Mint</dt><dd style="font-size:.64rem">${p.mint}</dd>
+     <dt>Opened</dt><dd>${p.made}</dd>
+     <dt>Original maturity</dt><dd>${p.unlock}</dd>
+     <dt>Days remaining</dt><dd>${p.state==="UNLOCKED"?'<span class="dsc">0 — matured</span>':p.days}</dd>
+     <dt>Yield to unlock</dt><dd>${ytuEl(p.ytu)}</dd>
+     <dt>Financial tier</dt><dd>${p.tier}</dd>
+     <dt>Collectible rarity</dt><dd>${p.band}</dd>
+     <dt>Current owner</dt><dd style="font-size:.68rem">7xKXtg2CW87d…osgAsU</dd>
+     ${p.coupon?`<dt>Coupon accrued</dt><dd class="dsc">${fm(p.fees)}</dd>`:""}
+     ${p.red?`<dt>Redeemed</dt><dd>${p.red}</dd>`:""}
+    </dl>
+    ${p.coupon?`<button class="btn m sm" style="margin-top:10px" data-act="claim">Claim ${fm(p.fees)} coupon</button>`:""}
+   </div></div>
+   <div class="pane"><header><h3>Rights</h3></header><div class="bd">
+    <dl class="dl"><dt>Transferable</dt><dd class="dsc">always — even while locked</dd>
+     <dt>Redeemable</dt><dd style="color:${open?"var(--mint)":"var(--amber)"}">${open?"now":"at maturity"}</dd>
+     <dt>Transfer resets maturity?</dt><dd class="dsc">never</dd>
+     <dt>Can an admin block it?</dt><dd class="dsc">no such instruction exists</dd></dl>
+    <div class="note" style="margin-top:9px">Selling the NFT sells the claim. The buyer inherits the original maturity exactly — it cannot be reset, extended, or shortened.</div></div></div>
+  </div>
+  <div class="stack">${obj(p,true)}
+   <div class="row"><button class="btn q sm" data-flip="${p.id}">Flip</button><button class="btn q sm">Transfer</button><button class="btn o sm">List</button></div>
+   <div class="pane"><header><h3>Price vs par</h3></header><div class="bd">
+    <div style="height:62px;display:flex;align-items:flex-end;gap:2px">
+     ${Array.from({length:30},(_,i)=>{const v=50+Math.sin(i/3.3+p.seed)*18+Math.cos(i/1.8)*7;
+      return `<div style="flex:1;height:${v}%;background:${v<50?"var(--mint)":"var(--rose)"};opacity:.75"></div>`}).join("")}
+    </div><div class="row" style="font-size:.66rem;color:var(--fg3);margin-top:5px"><span>30d</span><span style="margin-left:auto">par = 50% line</span></div>
+   </div></div>
+  </div>
+ </div>`};
+
+S.coll=()=>`<div class="row"><h1 style="font-size:1.5rem">Collections</h1>
+ <span class="seg" style="margin-left:auto"><button aria-pressed="true">Volume</button><button>New</button><button>Below par</button></span></div>
+<div class="pane" style="margin-top:12px"><div class="tw"><table><thead><tr>
+ <th>Collection</th><th>Token mint</th><th class="r">Items</th><th class="r">Listed</th><th class="r">Floor</th><th class="r">7d vol</th><th class="r">Chg</th><th class="r">Median vs par</th></tr></thead><tbody>
+${COLLS.map(c=>`<tr data-go="nft"><td><div class="row" style="gap:8px"><canvas class="pfp" data-seed="${c.seed}" data-band="${c.band}" style="width:28px;height:28px;flex:none"></canvas><strong>${c.n}</strong></div></td>
+ <td class="n" style="font-size:.68rem">${c.mint}</td><td class="r n">${c.items.toLocaleString()}</td><td class="r n">${c.listed}</td>
+ <td class="r n">${c.floor} ◎</td><td class="r n">${c.vol} ◎</td>
+ <td class="r"><span class="${c.chg<0?"dsc":"prm"}">${c.chg>0?"+":""}${c.chg}%</span></td>
+ <td class="r">${premEl(c.chg/3)}</td></tr>`).join("")}
+</tbody></table></div></div>
+<div class="note" style="margin-top:12px">Floor is shown only where real listings exist. Supply grows as people lock, so rarity is <strong>proportional</strong>, not capped — we never claim a fixed cap we cannot honour.</div>
+<div class="pane" style="margin-top:12px"><header><h2>BONK Vault Keepers</h2><span class="sp lbl">1,284 items · 84 listed</span></header>
+ <div class="bd"><div class="grid">${BOOK.slice(0,8).map(p=>obj(p)).join("")}</div></div></div>`;
+
+S.nft=()=>{const p=ALL.find(x=>x.id===sel)||MINE[4];
+ return `<div class="cols">
+ <div class="stack">${obj(p,true)}
+  <div class="pane"><header><h3>Traits</h3></header><div class="tw"><table><tbody>
+   ${[["Background","Molten","3.0%"],["Base","Creature B","35%"],["Eyes","Laser","5.0%"],["Headwear","Halo","2.0%"],["Signature","Firstlight","1.1%"],["Frame","Prism","6.0%"]].map(t=>
+    `<tr><td style="color:var(--fg3)">${t[0]}</td><td><strong>${t[1]}</strong></td><td class="r n">${t[2]}</td></tr>`).join("")}
+  </tbody></table></div></div>
+ </div>
+ <div class="stack">
+  <div><span class="lbl">${p.coll}</span><h1 style="font-size:1.6rem;margin-top:3px">#${p.seed}</h1>
+   <div class="row" style="margin-top:8px">${rbEl(p.band)}${stEl(p.state)}<span class="st L">${p.tier}</span></div></div>
+  <div class="pane" style="border-color:var(--ember)"><header><h3>What this is worth</h3></header><div class="bd">
+   <dl class="dl"><dt>Redeems for (par)</dt><dd>${fm(p.par)}</dd><dt>Asking price</dt><dd>${fm(p.mkt)}</dd>
+    <dt>Premium / discount</dt><dd>${premEl(p.prem)}</dd><dt>Of which rarity</dt><dd>${p.prem>0?`<span class="prm">+${p.prem.toFixed(1)}%</span>`:'<span style="color:var(--fg3)">n/a</span>'}</dd>
+    <dt>Matures</dt><dd>${p.unlock}</dd></dl>
+   <div class="note" style="margin-top:9px">The <strong>par</strong> figure is the vault's obligation and is enforced on-chain. The <strong>asking price</strong> is one seller's opinion. Only the first is a guarantee.</div>
+   <button class="btn" style="width:100%;margin-top:10px">Buy at ${fm(p.mkt)}</button></div></div>
+  <div class="pane"><header><h3>Provenance</h3></header><div class="bd"><dl class="dl">
+   <dt>Randomness</dt><dd>ORAO VRF</dd><dt>Odds applied</dt><dd>Mythic 1.50%</dd><dt>Table version</dt><dd>v1</dd><dt>Draw attempts</dt><dd>0</dd></dl></div></div>
+ </div></div>`};
+
+S.redeem=()=>{const p=MINE[1];
+ return `<div class="row"><h1 style="font-size:1.5rem">Redeem</h1></div>
+ <div class="steps" style="margin:12px 0"><div class="on">1 Confirm</div><div>2 Sign</div><div>3 Collectible</div><div>4 Done</div></div>
+ <div class="cols">
+  <div class="pane"><header><h2>${p.id} · matured</h2><span class="sp st U">Unlocked</span></header><div class="bd">
+   <dl class="dl"><dt>You receive</dt><dd style="color:var(--mint)">${p.amt} ${p.sym}</dd>
+    <dt>Par value</dt><dd>${fm(p.par)}</dd><dt>Redemption fee</dt><dd class="dsc">none</dd>
+    <dt>Network fee</dt><dd>≈0.00001 SOL</dd><dt>Vault rent returned</dt><dd class="dsc">+0.00204 SOL</dd></dl>
+   <div class="good" style="margin-top:11px">This is a two-transaction flow by design. <strong>Transaction 1 moves your funds.</strong> Transaction 2 only updates the collectible — if it fails, your funds have already arrived and you simply retry the cosmetic step.</div>
+   <div style="margin-top:12px"><span class="lbl">Keep the collectible?</span>
+    <div class="seg" style="margin-top:5px"><button aria-pressed="true">Burn · refund rent</button><button>Keep · marked redeemed</button></div>
+    <div style="font-size:.68rem;color:var(--fg3);margin-top:5px">Burning returns the account rent to you. Keeping leaves a permanently marked, still-transferable collectible.</div></div>
+   <button class="btn m" style="width:100%;margin-top:12px" data-act="redeem">Redeem now</button>
+  </div></div>
+  <div class="stack">${obj(p,true)}</div>
+ </div>`};
+
+S.hist=()=>`<div class="row"><h1 style="font-size:1.5rem">History</h1>
+ <span class="seg" style="margin-left:auto"><button aria-pressed="true">All</button><button>Locks</button><button>Trades</button><button>Redemptions</button><button>Coupons</button></span></div>
+<div class="pane" style="margin-top:12px"><div class="tw"><table><thead><tr><th>Time</th><th>Event</th><th>Position</th><th class="r">Amount</th><th class="r">vs par</th><th>Signature</th><th>Status</th></tr></thead><tbody>
+${[["26 Nov 14:02","Coupon claimed","PR-01120","$412.80",null,"ok"],["20 Nov 09:41","Matured","PR-00587","$2,058.00",null,"ok"],
+ ["14 Nov 22:10","Bought","PR-01348","$3,210.00",-6.2,"ok"],["08 Nov 17:55","Redeemed","PR-01044","$3,100.00",null,"ok"],
+ ["08 Nov 17:56","NFT burned","PR-01044","+0.00204 ◎",null,"ok"],["02 Nov 03:22","Listing failed","PR-00901","—",null,"err"],
+ ["02 Oct 11:20","Received","PR-00901","$1,139.50",null,"ok"],["14 Sep 08:03","Locked","PR-00412","$4,812.40",null,"ok"]]
+ .map((r,i)=>`<tr><td class="n">${r[0]}</td><td><strong>${r[1]}</strong></td><td class="n">${r[2]}</td><td class="r n">${r[3]}</td>
+ <td class="r">${r[4]==null?'<span style="color:var(--fg3)">—</span>':premEl(r[4])}</td>
+ <td class="n" style="font-size:.66rem">5Kd9…${1000+i*731}</td>
+ <td>${r[5]==="ok"?'<span class="st U">Confirmed</span>':'<span class="st" style="color:var(--rose);border-color:var(--rose)">Failed</span>'}</td></tr>`).join("")}
+</tbody></table></div></div>
+<div class="warn" style="margin-top:12px">The failed listing on 02 Nov cost only the network fee. Nothing left the vault — a failed transaction can never move custodied funds.</div>`;
+
+S.prof=()=>`<div class="row"><h1 style="font-size:1.5rem">Profile &amp; settings</h1></div>
+<div class="cols" style="margin-top:12px">
+ <div class="stack">
+  <div class="pane"><header><h3>Wallet</h3></header><div class="bd"><dl class="dl">
+   <dt>Address</dt><dd style="font-size:.66rem">7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU</dd>
+   <dt>Provider</dt><dd>Phantom</dd><dt>Cluster</dt><dd>mainnet-beta</dd><dt>RPC</dt><dd>Helius (Triton failover)</dd>
+   <dt>Last verified slot</dt><dd>312,884,019</dd></dl>
+   <button class="btn q sm" style="margin-top:10px">Disconnect</button></div></div>
+  <div class="pane"><header><h3>Defaults</h3></header><div class="bd">
+   <div class="field"><span class="lbl">Interface mode</span><span class="seg"><button aria-pressed="${mode==="explore"}" data-m="explore">Explore</button><button aria-pressed="${mode==="pro"}" data-m="pro">Pro</button></span>
+    <span style="font-size:.68rem;color:var(--fg3)">Sets which face objects open on, and whether lists default to cards or tables. Everything else is identical.</span></div>
+   <div class="field"><span class="lbl">On redemption</span><span class="seg"><button aria-pressed="true">Burn NFT</button><button>Keep marked</button></span></div>
+   <div class="field"><span class="lbl">Price display</span><span class="seg"><button aria-pressed="true">vs par</button><button>Absolute</button></span></div>
+  </div></div>
+ </div>
+ <div class="pane"><header><h3>Alerts</h3></header><div class="bd stack" style="gap:7px">
+  ${[["A position matures",1],["A holding trades below par",1],["Coupon exceeds $100",1],["Someone bids on my listing",0],["A collection I hold moves 10%",0]]
+   .map(a=>`<label class="row" style="gap:8px;font-size:.78rem"><input type="checkbox" ${a[1]?"checked":""}> ${a[0]}</label>`).join("")}
+ </div></div>
+</div>`;
+
+/* ───────── states ───────── */
+const vLoad=()=>`<div class="stack"><div class="sk" style="width:190px;height:26px"></div>
+ <div class="kpi">${[1,2,3,4,5].map(()=>`<div><div class="sk" style="width:62%"></div><div class="sk" style="width:44%;height:24px;margin-top:8px"></div></div>`).join("")}</div>
+ <div class="pane"><div class="bd"><div class="sk" style="height:300px"></div></div></div>
+ <div class="pane"><div class="bd stack">${[1,2,3,4,5].map(()=>'<div class="sk"></div>').join("")}</div></div></div>`;
+const vEmpty=()=>`<div class="pane"><div class="empty"><h2>Nothing on the board yet</h2>
+ <p style="max-width:40ch;margin:10px auto 16px">Lock something and it appears here as a priced instrument. Nothing leaves your wallet until you sign.</p>
+ <button class="btn" data-go="lock">Create your first lock</button></div></div>`;
+const vErr=()=>`<div class="stack"><div class="err"><span>⚠</span><div><strong>Solana unreachable</strong>
+ <div style="font-size:.78rem;margin-top:4px;color:var(--fg2)">Helius and Triton both timed out. Your positions are unaffected — this only limits what we can display. Retrying in 5s.</div>
+ <button class="btn q sm" style="margin-top:9px">Retry now</button></div></div>
+ <div class="pane"><div class="bd" style="font-size:.76rem;color:var(--fg3)">Showing last verified state · slot 312,883,004 · 2 min ago. Prices may be stale; redemption is unaffected because it reads the chain directly.</div></div></div>`;
+const vPend=()=>`<div class="stack">
+ <div class="pane" style="border-color:var(--amber)"><div class="bd row"><span class="spn"></span>
+  <div style="flex:1;min-width:200px"><h3 style="color:var(--amber)">Confirming</h3>
+  <div style="font-size:.78rem;color:var(--fg2);margin-top:3px">Signed and submitted. Safe to navigate away — this completes on-chain either way.</div></div>
+  <span class="n" style="font-size:.7rem;color:var(--fg3)">5Kd9…84f2</span></div>
+  <div style="height:2px;background:var(--line2)"><div style="width:62%;height:100%;background:var(--amber)"></div></div></div>
+ <div class="pane"><div class="bd"><div class="steps" style="border:0">
+  <div class="on">✓ Signed</div><div class="on">✓ Submitted</div><div class="on">Confirming</div><div>Minting</div><div>Reveal</div></div></div></div>
+ ${kpis()}</div>`;
+
+/* ───────── render ───────── */
+function render(){
+ $("#nav").innerHTML=NAV.map(([k,l])=>`<button data-go="${k}" ${screen===k?'aria-current="page"':""}>${l}</button>`).join("");
+ document.querySelectorAll("#mode button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.m===mode));
+ const v=$("#view");
+ v.innerHTML=st==="loading"?vLoad():st==="empty"?vEmpty():st==="error"?vErr():st==="pending"?vPend():(S[screen]||S.board)();
+ paint();
+ if($("#bcv"))wireBoard(screen==="board"?[...MINE.map(p=>({...p,mine:true})),...BOOK]:screen==="land"?ALL:BOOK);
+}
+function toast(msg,kind){const t=document.createElement("div");t.className="tst "+(kind||"");t.innerHTML=msg;$("#toast").append(t);
+ setTimeout(()=>{t.style.transition="opacity .3s";t.style.opacity=0;setTimeout(()=>t.remove(),320)},3400)}
+document.addEventListener("click",e=>{
+ const fl=e.target.closest("[data-flip]");
+ if(fl){const id=fl.dataset.flip;flip.has(id)?flip.delete(id):flip.add(id);
+  document.querySelectorAll(`[data-obj="${id}"]`).forEach(o=>o.classList.toggle("flip",flip.has(id)));return}
+ const m=e.target.closest("[data-m]");if(m){mode=m.dataset.m;flip=mode==="pro"?new Set(ALL.map(p=>p.id)):new Set();render();return}
+ const g=e.target.closest("[data-go]");if(g){screen=g.dataset.go;st="ready";syncS();render();scrollTo(0,0);return}
+ const p=e.target.closest("[data-pos]");if(p){sel=p.dataset.pos;screen="pos";st="ready";syncS();render();scrollTo(0,0);return}
+ const s=e.target.closest("#segS button");if(s){st=s.dataset.s;syncS();render();return}
+ const a=e.target.closest("[data-act]");if(a){
+  const k=a.dataset.act;
+  if(k==="claim")toast("<strong>Coupon claimed</strong><br>$412.80 USDC received");
+  if(k==="sign"){st="pending";syncS();render();toast("<strong>Transaction submitted</strong><br>Awaiting confirmation","p");
+   setTimeout(()=>toast("<strong>Lock created</strong><br>PR-01337 minted · Legendary"),2600)}
+  if(k==="redeem"){toast("<strong>Funds received</strong><br>4,200 JUP sent to your wallet");
+   setTimeout(()=>toast("<strong>Collectible burned</strong><br>Rent refunded · +0.00204 ◎"),1500)}
+  return}
+ if(e.target.closest("#bw"))return openW();
+ if(e.target.closest("[data-close]"))$("#modal").innerHTML="";
+});
+document.addEventListener("keydown",e=>{
+ if(e.key==="Enter"&&(e.target.dataset?.pos||e.target.dataset?.go))e.target.click();
+ if(e.key==="/"&&e.target===document.body){e.preventDefault();toast("Search — prototype only","p")}
+});
+const syncS=()=>document.querySelectorAll("#segS button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.s===st));
+function openW(){$("#modal").innerHTML=`<div class="modal" data-close><div class="box" onclick="event.stopPropagation()">
+ <div style="padding:16px"><h2>Connect wallet</h2><p style="font-size:.78rem;color:var(--fg3);margin:6px 0 0">Phew Run never requests a seed phrase and cannot move anything without a signature you approve.</p></div>
+ <div class="wls">${[["PH","Phantom","Detected"],["SF","Solflare",""],["BP","Backpack",""],["LG","Ledger","Hardware"]]
+  .map(w=>`<button data-close><span class="wi">${w[0]}</span><span style="flex:1"><strong>${w[1]}</strong></span><span class="lbl">${w[2]}</span></button>`).join("")}</div>
+ <div style="padding:11px 16px;border-top:1px solid var(--line2);font-size:.68rem;color:var(--fg3)">Prototype — nothing will connect.</div></div></div>`}
+
+/* live tape */
+let tn=0;
+function pushTape(){
+ const e=EV[tn%EV.length],fl=$("#tp");if(!fl)return;
+ const d=document.createElement("div");d.className="tp new";
+ d.innerHTML=`<span class="g" style="background:${EVC[e[0]]}"></span><div class="w"><div>${e[1]} <strong style="color:var(--fg)">${e[2]}</strong></div><em>${e[3]}</em></div><span class="t">${String(new Date().getSeconds()).padStart(2,"0")}s</span>`;
+ fl.prepend(d);while(fl.children.length>26)fl.lastChild.remove();
+ tn++;$("#tpc").textContent=tn+" events";
+}
+for(let i=0;i<9;i++)pushTape();
+if(!matchMedia("(prefers-reduced-motion:reduce)").matches)setInterval(pushTape,3800);
+$("#tM").onclick=e=>{document.body.classList.toggle("mob");e.target.setAttribute("aria-pressed",document.body.classList.contains("mob"));render()};
+$("#tS").onclick=e=>{const b=$("#sb");b.hidden=!b.hidden;e.target.setAttribute("aria-pressed",!b.hidden)};
+$("#tT").onclick=()=>{const r=document.documentElement,cur=r.dataset.theme||(matchMedia("(prefers-color-scheme:light)").matches?"light":"dark");
+ r.dataset.theme=cur==="dark"?"light":"dark";render()};
+addEventListener("resize",()=>{clearTimeout(window._rt);window._rt=setTimeout(render,180)});
+render();
+</script>

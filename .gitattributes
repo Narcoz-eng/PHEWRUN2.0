@@ -1,0 +1,19 @@
+# Normalise to LF in the repository.
+#
+# Not cosmetic: CRLF in toolchain output caused scripts/check-sbf.sh to miss
+# every symbol lookup and silently PASS on a reachable SBF stack overflow.
+# Shell scripts in particular must be LF or they break under bash.
+* text=auto eol=lf
+
+*.sh      text eol=lf
+*.rs      text eol=lf
+*.ts      text eol=lf
+*.toml    text eol=lf
+*.yml     text eol=lf
+*.sql     text eol=lf
+*.md      text eol=lf
+
+# Binary — never touch
+*.png     binary
+*.so      binary
+*.json    text eol=lf
