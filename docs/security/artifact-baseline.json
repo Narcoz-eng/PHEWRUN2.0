@@ -1,0 +1,16 @@
+{
+  "artifact_sha256": "f660f54c720448969af81bae529eace6ae438372486747360dde62def58a6b22",
+  "approved_at": "2026-11-29T12:23:34Z",
+  "reason": "Initial baseline: phew_lock at commit 3990907, anchor 0.31.2 + mpl-core 0.12.1, built with platform-tools v1.52 (rustc 1.89.0-dev). Host rustc 1.100.1 proven not to affect output. Test deps isolated in tests/integration workspace (R26 fix).",
+  "source_commit": "3990907e2434a08972ece936405bbc9cdeb103d5",
+  "working_tree_dirty": true,
+  "cargo_lock_sha256": "de27db15f94daaccf7c6c6584d2400c6f5f1c491dfef3b5c80af96b74478f6be",
+  "build_command": "cargo build-sbf",
+  "toolchain": {
+    "deployment_sbf_rustc": "rustc 1.89.0-dev",
+    "platform_tools": "v1.52",
+    "solana_cli": "solana-cli 3.1.14 (src:ca2c682f; feat:534737035, client:Agave)",
+    "anchor_cli": "anchor-cli 0.31.2",
+    "host_rustc_informational_only": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  }
+}
