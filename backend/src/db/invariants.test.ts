@@ -37,12 +37,46 @@ async function rejects(fn: () => Promise<unknown>, match: RegExp, label: string)
 const PK_A = '11111111111111111111111111111112';
 const PK_B = '2222222222222222222222222222222X';
 
+/**
+ * base58 excludes 0, O, I and l precisely because they are visually
+ * ambiguous. The identity columns carry a CHECK for this (0002 section 5), so
+ * a tag containing one of those letters produces a fixture the database
+ * rightly refuses — and the test then fails inside `seed`, reporting a
+ * constraint violation on `tokens` rather than the invariant under test.
+ *
+ * That happened: seed('lp') built `mintlpZZZ...`, the `l` tripped
+ * tokens_mint_b58, and the lp_fields test failed for a reason that had nothing
+ * to do with lp_fields. Asserting here turns that into a clear message at the
+ * point of the mistake instead of a misleading failure downstream.
+ */
+const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+/**
+ * Every fixture id is scoped to one run.
+ *
+ * `seed` uses plain INSERTs, so with fixed ids the suite is runnable exactly
+ * once per database: a second run dies on `tokens_pkey` before reaching any
+ * assertion. CI hides that behind a fresh postgres service, but it makes the
+ * suite useless for local iteration and turns a retried CI job into a red
+ * build for no reason. A per-run suffix is cheaper than teardown, and teardown
+ * is impossible anyway for the append-only ledgers, whose DELETE triggers
+ * exist precisely to refuse it.
+ */
+const B58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const RUN = Array.from(
+  { length: 6 },
+  () => B58_ALPHABET[Math.floor(Math.random() * B58_ALPHABET.length)],
+).join('');
+
 /** Minimal valid graph: chain -> token -> collection -> position. */
 async function seed(tag: string) {
-  const mint = `mint${tag}`.padEnd(32, 'Z');
-  const coll = `coll-${tag}`;
-  const asset = `asset${tag}`.padEnd(32, 'Y');
-  const pda = `pda${tag}`.padEnd(32, 'W');
+  const mint = `mint${tag}${RUN}`.padEnd(32, 'Z');
+  const coll = `coll-${tag}-${RUN}`;
+  const asset = `asset${tag}${RUN}`.padEnd(32, 'Y');
+  const pda = `pda${tag}${RUN}`.padEnd(32, 'W');
+  for (const [label, v] of [['mint', mint], ['asset', asset], ['pda', pda]] as const) {
+    assert.match(v, B58, `seed('${tag}') produced a non-base58 ${label}; pick a tag without 0, O, I or l`);
+  }
   await sql`INSERT INTO chains (id,name,kind,explorer,active)
             VALUES (1,'solana-mainnet','svm','https://solscan.io',true)
             ON CONFLICT (id) DO NOTHING`;
@@ -55,7 +89,7 @@ async function seed(tag: string) {
              unlock_ts,created_ts,financial_tier,original_depositor,vault_ata,
              created_slot,updated_slot,first_sig)
             VALUES (${pda},${asset},${coll},${mint},'TOKEN_LOCK',1000,
-                    2000000000,1700000000,'GOLD',${PK_A},${PK_B},100,100,${'sig' + tag})`;
+                    2000000000,1700000000,'GOLD',${PK_A},${PK_B},100,100,${'sig' + tag + RUN})`;
   return { mint, coll, asset, pda };
 }
 
@@ -95,7 +129,8 @@ describe('CHECK constraints', () => {
   });
 
   it('lp_fields: a TOKEN_LOCK may not carry an amm_program', async () => {
-    const s = await seed('lp');
+    // tag deliberately not 'lp' — see the B58 note above.
+    const s = await seed('amm');
     await rejects(() => sql`UPDATE positions SET amm_program = ${PK_A}, updated_slot=101
                             WHERE position_pda = ${s.pda}`,
       /lp_fields/i, 'amm_program on TOKEN_LOCK');
@@ -180,30 +215,30 @@ describe('chain_events: partitioning and idempotent ingest', () => {
 
   it('routes a row into a dated monthly partition', async () => {
     await sql`INSERT INTO chain_events (signature,instruction_index,slot,block_ts,program,kind)
-              VALUES ('sigpart',0,1,${now},${PK_A},'LOCK_CREATED')`;
+              VALUES (${'sigpart'+RUN},0,1,${now},${PK_A},'LOCK_CREATED')`;
     const [r] = await sql`SELECT tableoid::regclass::text AS part
-                          FROM chain_events WHERE signature='sigpart'`;
+                          FROM chain_events WHERE signature=${'sigpart'+RUN}`;
     assert.match(String(r!.part), /^chain_events_\d{4}_\d{2}$/,
       'row must live in a dated partition, not the parent');
   });
 
   it('replay is a no-op: (signature, instruction_index) is the natural key', async () => {
     await sql`INSERT INTO chain_events (signature,instruction_index,slot,block_ts,program,kind)
-              VALUES ('sigdup',0,1,${now},${PK_A},'LOCK_CREATED')`;
+              VALUES (${'sigdup'+RUN},0,1,${now},${PK_A},'LOCK_CREATED')`;
     const r = await sql`INSERT INTO chain_events
               (signature,instruction_index,slot,block_ts,program,kind)
-              VALUES ('sigdup',0,1,${now},${PK_A},'LOCK_CREATED')
+              VALUES (${'sigdup'+RUN},0,1,${now},${PK_A},'LOCK_CREATED')
               ON CONFLICT DO NOTHING RETURNING signature`;
     assert.equal(r.length, 0, 'duplicate must be silently ignored');
-    const [c] = await sql`SELECT count(*)::int AS n FROM chain_events WHERE signature='sigdup'`;
+    const [c] = await sql`SELECT count(*)::int AS n FROM chain_events WHERE signature=${'sigdup'+RUN}`;
     assert.equal(c!.n, 1, 'exactly one row survives a replay');
   });
 
   it('a different instruction_index in the same tx is a distinct event', async () => {
     await sql`INSERT INTO chain_events (signature,instruction_index,slot,block_ts,program,kind)
-              VALUES ('sigmulti',0,1,${now},${PK_A},'LOCK_CREATED'),
-                     ('sigmulti',1,1,${now},${PK_A},'NFT_MINTED')`;
-    const [c] = await sql`SELECT count(*)::int AS n FROM chain_events WHERE signature='sigmulti'`;
+              VALUES (${'sigmulti'+RUN},0,1,${now},${PK_A},'LOCK_CREATED'),
+                     (${'sigmulti'+RUN},1,1,${now},${PK_A},'NFT_MINTED')`;
+    const [c] = await sql`SELECT count(*)::int AS n FROM chain_events WHERE signature=${'sigmulti'+RUN}`;
     assert.equal(c!.n, 2);
   });
 });

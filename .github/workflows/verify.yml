@@ -109,15 +109,37 @@ jobs:
           sh -c "$(curl -sSfL https://release.anza.xyz/v${SOLANA_VERSION}/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
       - run: cargo build-sbf
-      - name: dump the real mpl-core program from mainnet
+
+      # Every program the protocol touches, dumped from mainnet. Not mocks:
+      # BaseAssetV1 deserialisation is exercised on real plugin layouts, and
+      # the Token-2022 extension checks run against the real deployed program.
+      - name: dump real mainnet programs
         run: |
           mkdir -p .tmp
           solana program dump -u m "$MPL_CORE_ID" .tmp/mpl_core.so
-          test -s .tmp/mpl_core.so
-      # R1 + T1-T18. Tested against the deployed Core program, not a mock,
-      # so BaseAssetV1 deserialisation is exercised on real plugin layouts.
-      - name: integration tests (T1-T18, R1)
-        run: cargo test -p phew-lock --tests -- --nocapture
+          solana program dump -u m TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA .tmp/spl_token.so
+          solana program dump -u m TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb .tmp/spl_token_2022.so
+          solana program dump -u m ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL .tmp/spl_ata.so
+          for f in mpl_core spl_token spl_token_2022 spl_ata; do test -s ".tmp/$f.so"; done
+
+      # The test crate is a SEPARATE workspace (see tests/integration/Cargo.toml
+      # — litesvm as a dev-dependency of phew-lock changed the deployable SBF
+      # artifact's hash, R26). So `cargo test -p phew-lock` finds nothing and
+      # must not be used here: it would pass by running zero tests.
+      - name: integration tests (admin surface + PDA binding)
+        working-directory: tests/integration
+        run: cargo test -- --nocapture
+
+      # A suite that silently runs nothing is worse than no suite. 10 tests
+      # exist today: 1 harness smoke + 9 in protocol.rs.
+      - name: assert the suite actually ran its tests
+        working-directory: tests/integration
+        run: |
+          out=$(cargo test -- --nocapture 2>&1)
+          echo "$out"
+          n=$(printf '%s' "$out" | grep -oE '[0-9]+ passed' | awk '{s+=$1} END {print s+0}')
+          echo "total passed: $n"
+          test "$n" -ge 10 || { echo "::error::expected >=10 passing tests, got $n"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: program-test-logs, path: target/test-logs/ }
@@ -152,11 +174,24 @@ jobs:
         run: npx drizzle-kit migrate
         working-directory: backend
       - name: apply hand-written hardening migration
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_hardening.sql
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0002_hardening.sql
         working-directory: backend
       - name: migrations are idempotent (re-apply must not error)
-        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0002_hardening.sql
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0002_hardening.sql
         working-directory: backend
+
+      # 0003 was previously absent from this chain, so `npm run test:db`
+      # asserted the deny-all RLS posture against a database where RLS had
+      # never been enabled. The RLS test failed for that reason alone —
+      # 32 tables reported exposed — which is a gap in the harness, not a
+      # finding about the schema.
+      - name: apply deny-all RLS migration
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0003_rls_denyall.sql
+        working-directory: backend
+      - name: RLS migration is idempotent
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0003_rls_denyall.sql
+        working-directory: backend
+
       - name: constraint and trigger tests
         run: npm run test:db
         working-directory: backend
@@ -172,5 +207,19 @@ jobs:
         working-directory: backend
         continue-on-error: false
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo install cargo-deny --locked
+
+      # Pinned. An unpinned `cargo install` makes this job's result depend on
+      # whatever cargo-deny published most recently, so a green badge would not
+      # mean the same thing twice.
+      - run: cargo install cargo-deny --locked --version 0.22.2
+
+      # deny.toml records a disposition for all three known advisories, each by
+      # explicit ID with evidence. There is no blanket allowlist and no
+      # severity threshold.
       - run: cargo deny check advisories bans
+
+      # The RUSTSEC-2026-0620 exception is valid only while the vulnerable
+      # AVX-512 backend of curve25519-dalek is never selected. This re-proves
+      # that precondition, so the exception cannot outlive its justification.
+      - name: crypto backend guard (RUSTSEC-2026-0620 precondition)
+        run: bash scripts/check-crypto-backend.sh

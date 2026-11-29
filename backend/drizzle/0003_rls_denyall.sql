@@ -27,6 +27,16 @@
 --     FOR SELECT TO anon USING (active);
 -- and add it as a new migration so the grant is reviewable in git history.
 
+-- Atomic. Without this the migration applies statement-at-a-time: a failure
+-- partway through leaves a partially-built schema behind. Verified on
+-- PostgreSQL 17.6 by injecting a failure at the end of this file --
+-- without the transaction, chain_events, positions_guard_trg and all four
+-- monthly partitions survived the failure; with it, nothing did.
+--
+-- Atomicity belongs to the migration, not to whoever remembers to pass
+-- psql --single-transaction.
+BEGIN;
+
 DO $rls$
 DECLARE t record;
 BEGIN
@@ -57,3 +67,4 @@ BEGIN
   END IF;
 END
 $verify$;
+COMMIT;

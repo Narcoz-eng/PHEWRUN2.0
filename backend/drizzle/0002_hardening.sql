@@ -18,6 +18,16 @@
 -- idempotent BY CONSTRUCTION: replaying a block is ON CONFLICT DO NOTHING.
 -- No dedupe table, no application-level guard.
 
+-- Atomic. Without this the migration applies statement-at-a-time: a failure
+-- partway through leaves a partially-built schema behind. Verified on
+-- PostgreSQL 17.6 by injecting a failure at the end of this file --
+-- without the transaction, chain_events, positions_guard_trg and all four
+-- monthly partitions survived the failure; with it, nothing did.
+--
+-- Atomicity belongs to the migration, not to whoever remembers to pass
+-- psql --single-transaction.
+BEGIN;
+
 CREATE TABLE IF NOT EXISTS chain_events (
   signature          text        NOT NULL,
   instruction_index  smallint    NOT NULL,
@@ -230,3 +240,4 @@ END $$;
 INSERT INTO chains (id, name, kind, explorer, active)
 VALUES (1, 'solana-mainnet', 'svm', 'https://solscan.io', true)
 ON CONFLICT (id) DO NOTHING;
+COMMIT;

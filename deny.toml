@@ -1,0 +1,115 @@
+# Supply-chain policy.
+#
+# This file RECORDS DECISIONS; it does not silence output. There is no blanket
+# allowlist: `ignore` names exactly one advisory ID, with the evidence that
+# makes it safe, and that exception is paired with a guard script that FAILS
+# the build if the condition which makes it safe ever stops holding.
+#
+# Full disposition: docs/security/supply-chain-audit.md
+
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "all"
+
+ignore = [
+  { id = "RUSTSEC-2026-0620", reason = """
+curve25519-dalek 4.1.3 - AVX-512 backend scalar-multiplication bug.
+
+UNREACHABLE on three independent grounds, each verified rather than argued:
+
+ 1. Absent from the deployable artifact. The unstripped on-chain binary
+    target/sbpf-solana-solana/release/phew_lock.so (1277 symbols) contains
+    0 symbols matching curve25519|dalek|ristretto|edwards and 0 matching
+    avx512|avx2|ifma. The crate enters the graph only via spl-token-2022 and
+    solana-pubkey paths that are dead-stripped from the program.
+
+ 2. The affected backend is not compiled. The advisory states that the
+    serial, fiat and simd (AVX2) backends are all unaffected. This build
+    selects curve25519_dalek_backend="simd", per the crate's own build-script
+    output.
+
+ 3. For the 4.0.0-4.1.3 range the advisory requires a NIGHTLY compiler for
+    the AVX-512 path to exist at all. The host toolchain is stable 1.100.1,
+    and no RUSTFLAGS sets target-cpu or target-feature anywhere in the repo.
+
+NOT UPGRADEABLE. The affected range 1.1.0-5.0.0 is inclusive, so no 4.x
+release is patched; the fix is 5.1.0. Five upstream crates pin ^4.1.3 -
+solana-curve25519 2.3.13, solana-pubkey 2.4.0, solana-zk-sdk 2.3.13, and
+spl-token-confidential-transfer-proof-generation 0.2.0 and 0.3.0. Forcing
+5.1.0 means vendoring forks of five cryptographic Solana crates: a materially
+larger supply-chain risk than an unreachable bug in a backend we do not build.
+
+GUARD: scripts/check-crypto-backend.sh asserts the avx512 backend is never
+selected and that the toolchain is not nightly. If either changes, this
+exception is void and CI fails.
+""" },
+
+  { id = "RUSTSEC-2025-0141", reason = """
+bincode 1.3.3 - UNMAINTAINED (not a vulnerability).
+
+The advisory records that the bincode team ceased development following a
+harassment incident, and states that they "consider version 1.3.3 a complete
+version of bincode that is not in need of any updates". It describes no
+memory-safety defect, no CVE and no exploitable condition. Solution field:
+"No safe upgrade is available!".
+
+PRESENT IN THE DEPLOYABLE ARTIFACT - accepted on the merits, NOT on
+unreachability. Unlike the other two entries here, bincode does link in: the
+unstripped .so carries 2 bincode symbols,
+  solana_instruction::Instruction::new_with_bincode
+  core::ptr::drop_in_place<Box<bincode::error::ErrorKind>>
+That is stated plainly because an exception justified by the wrong reason is
+not an exception that was checked.
+
+Our own program source references bincode nowhere; on-chain serialisation is
+borsh (23 borsh symbols). bincode arrives transitively through anchor-lang
+0.31.3 / 0.32.3 and essentially the entire solana-program 2.x stack, so it
+cannot be removed without replacing Anchor and the Solana SDK.
+
+DISPOSITION: accept and monitor. Revisit if the advisory is ever upgraded
+from `unmaintained` to `vulnerability`, which `unmaintained = "all"` in this
+file will surface on the next CI run.
+""" },
+
+  { id = "RUSTSEC-2025-0161", reason = """
+libsecp256k1 0.6.0 - UNMAINTAINED (not a vulnerability).
+
+Maintainers recommend k256 instead. No memory-safety defect or CVE is
+described. Solution field: "No safe upgrade is available!".
+
+UNREACHABLE. 0 symbols matching secp256k1|libsecp256k1|k256 in the 1277-symbol
+unstripped deployable. Reached only via
+  libsecp256k1 0.6.0 -> solana-secp256k1-recover 2.2.1 -> solana-program 2.3.0
+and on SBF secp256k1_recover is a runtime syscall, so the pure-Rust fallback
+is compiled only for non-SBF targets and is dead-stripped from the program.
+Our program source references secp256k1 nowhere.
+
+DISPOSITION: accept. Not removable without replacing solana-program; not
+present in the shipped artifact.
+""" },
+]
+
+[bans]
+# 83 duplicate crates, every one of them traceable to a single upstream
+# feature: mpl-core 0.12.1 `anchor` -> kaigan 0.5.0 -> anchor-lang 0.32.3,
+# coexisting with our anchor-lang 0.31.3. This is a decision, not an
+# oversight: `deny` here would fail CI on an upstream graph we do not
+# control, and the duplicate Anchor runtime is dead-stripped (kaigan
+# contributes 0 symbols to the linked .so, and kaigan is the sole dependent
+# of anchor-lang 0.32.3). Tracked as R29; see the audit doc for the option
+# of dropping mpl-core's `anchor` feature, which would remove all 83 at the
+# cost of a deliberate artifact-hash change (R26).
+multiple-versions = "warn"
+wildcards = "deny"
+
+# [licenses] is deliberately NOT configured here.
+#
+# CI gates `cargo deny check advisories bans`. A licence gate was trialled and
+# produced exactly two failures, both benign and neither a supply-chain risk:
+#   - phew-lock 0.1.0  : our own crate has no `license` field (see R30)
+#   - mpl-core 0.12.1  : upstream manifest omits `license`; the repo is Apache-2.0
+# The single copyleft hit, r-efi 6.0.0 (LGPL-2.1-or-later), is dual-licensed
+# "MIT OR LGPL-2.1-or-later" and is taken under MIT, so no obligation attaches.
+# Shipping a red licence gate nobody asked for would obscure the advisory
+# signal this file exists to protect. Tracked in the audit doc instead.
