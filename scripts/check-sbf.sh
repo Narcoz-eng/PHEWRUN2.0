@@ -20,7 +20,12 @@ set -uo pipefail
 export PATH="/c/solana/active_release/bin:$PATH"
 
 LOG="$(pwd)/.tmp-sbf.log"
-NM="$HOME/.cache/solana/v1.52/platform-tools/rust/lib/rustlib/x86_64-pc-windows-msvc/bin/llvm-nm.exe"
+# Resolve llvm-nm across platforms. The host triple differs (…-pc-windows-msvc
+# vs …-unknown-linux-gnu) and a hardcoded path made this gate FAIL on Linux CI
+# — correctly, since it refuses to pass when it cannot verify reachability,
+# but for the wrong reason.
+NM=$(find "$HOME/.cache/solana" -name 'llvm-nm*' -type f 2>/dev/null | head -1)
+[ -z "$NM" ] && NM=$(command -v llvm-nm 2>/dev/null)
 UNSTRIPPED="target/sbpf-solana-solana/release/phew_lock.so"
 fail=0
 

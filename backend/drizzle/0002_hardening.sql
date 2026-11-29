@@ -162,16 +162,33 @@ CREATE INDEX IF NOT EXISTS gi_global_below_par
 -- reaching these would mean the decoder is misaligned, and we would rather
 -- reject the write than index a position keyed by garbage.
 
-ALTER TABLE positions
-  ADD CONSTRAINT positions_pda_b58  CHECK (position_pda ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
-  ADD CONSTRAINT positions_asset_b58 CHECK (asset       ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$');
-
-ALTER TABLE nfts
-  ADD CONSTRAINT nfts_asset_b58 CHECK (asset ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$'),
-  ADD CONSTRAINT nfts_owner_b58 CHECK (owner ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$');
-
-ALTER TABLE tokens
-  ADD CONSTRAINT tokens_mint_b58 CHECK (mint ~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$');
+-- Postgres has no ADD CONSTRAINT IF NOT EXISTS, so each is guarded. Without
+-- this the migration is not re-runnable and CI's idempotency check fails
+-- (caught by the `migrations are idempotent` step, run 46263381325).
+DO $b58$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('positions','positions_pda_b58','position_pda'),
+      ('positions','positions_asset_b58','asset'),
+      ('nfts','nfts_asset_b58','asset'),
+      ('nfts','nfts_owner_b58','owner'),
+      ('tokens','tokens_mint_b58','mint')
+    ) AS t(tbl, con, col)
+  LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM pg_constraint WHERE conname = r.con
+        AND conrelid = format('public.%I', r.tbl)::regclass
+    ) THEN
+      EXECUTE format(
+        'ALTER TABLE public.%I ADD CONSTRAINT %I CHECK (%I ~ ''^[1-9A-HJ-NP-Za-km-z]{32,44}$'')',
+        r.tbl, r.con, r.col);
+    END IF;
+  END LOOP;
+END
+$b58$;
 
 --------------------------------------------------------------------------------
 -- 6. storage tuning
