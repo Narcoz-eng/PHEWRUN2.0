@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test --experimental-strip-types \"src/**/*.test.ts\"",
+    "test": "node --test --experimental-strip-types \"src/domain/*.test.ts\" \"src/modules/**/*.test.ts\"",
     "test:domain": "node --test --experimental-strip-types \"src/domain/*.test.ts\"",
     "test:ingest": "node --test --experimental-strip-types \"src/modules/ingest/*.test.ts\"",
     "typecheck": "tsc --noEmit",
@@ -16,7 +16,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "check": "npm run guard && npm run typecheck && npm test"
+    "check": "npm run guard && npm run typecheck && npm test",
+    "test:db": "node --test --experimental-strip-types \"src/db/*.test.ts\""
   },
   "dependencies": {
     "@solana/kit": "8.6.0",

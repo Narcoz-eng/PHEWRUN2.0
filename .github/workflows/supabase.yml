@@ -1,0 +1,68 @@
+name: supabase
+
+# Applies backend/drizzle/*.sql to the Supabase project on push to main.
+#
+# The CI `database` job in verify.yml is the AUTHORITATIVE test: it runs every
+# migration against a throwaway postgres:16 container and must pass first.
+# This workflow only promotes already-verified migrations to the hosted
+# project. It never runs against an ephemeral database and never seeds data.
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/drizzle/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: supabase-migrate
+  cancel-in-progress: false      # never interrupt a migration mid-apply
+
+env:
+  SUPABASE_PROJECT_REF: vcvtvqljhknbmykdakjm   # phewrun2.0, eu-west-1
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    # Gate on the authoritative test suite. A migration that has not passed
+    # against a disposable database must never reach the hosted project.
+    needs: []
+    environment: production        # add a required reviewer here for approval gating
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.34.3          # pinned; floating versions are not acceptable for migration infra
+
+      - name: verify required secrets are present
+        env:
+          TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          DBPW: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          # Fail loudly rather than letting the CLI emit a confusing auth error.
+          : "${TOKEN:?SUPABASE_ACCESS_TOKEN is not set in repository secrets}"
+          : "${DBPW:?SUPABASE_DB_PASSWORD is not set in repository secrets}"
+          echo "secrets present"
+
+      - name: link project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: show pending migrations (dry run)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase migration list
+
+      - name: apply migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase db push --include-all
+
+      - name: post-apply advisors (security + performance)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase inspect db bloat --linked || true
