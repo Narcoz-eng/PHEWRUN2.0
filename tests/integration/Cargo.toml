@@ -17,9 +17,20 @@ edition = "2021"
 publish = false
 
 [dependencies]
-litesvm = "=0.17.0"
-solana-sdk = "=2.2.2"
-mpl-core = { version = "=0.12.1", default-features = false }
-
-[lib]
-path = "src/lib.rs"
+# litesvm 0.18.2, not 0.17.0. 0.17 was chosen when the host toolchain was
+# rustc 1.95.0 and 0.18's MSRV of 1.97.1 was unreachable; the host is now
+# 1.100.1 so that constraint is gone. 0.17 also no longer builds: its caret
+# ranges resolve to newer patch releases that broke within the same major
+# (SVMMessage bounds, TransactionContext::new), producing ~12 errors inside
+# litesvm itself. Only litesvm is pinned; solana-* follow its resolution.
+litesvm = "=0.18.2"
+solana-address = "2"
+solana-keypair = "3"
+solana-signer = "3"
+solana-instruction = "3"
+solana-message = "4"
+solana-transaction = "4"
+solana-clock = "3"
+solana-account = "4"
+solana-native-token = "3"
+solana-system-interface = "3"
