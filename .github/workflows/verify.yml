@@ -126,20 +126,51 @@ jobs:
       # — litesvm as a dev-dependency of phew-lock changed the deployable SBF
       # artifact's hash, R26). So `cargo test -p phew-lock` finds nothing and
       # must not be used here: it would pass by running zero tests.
-      - name: integration tests (admin surface + PDA binding)
-        working-directory: tests/integration
-        run: cargo test -- --nocapture
-
-      # A suite that silently runs nothing is worse than no suite. 10 tests
-      # exist today: 1 harness smoke + 9 in protocol.rs.
-      - name: assert the suite actually ran its tests
+      # Run ONCE and assert against that same output. The previous version ran
+      # `cargo test` twice — the graded step and the counting step could in
+      # principle disagree, and the count was a bare total that could be met
+      # while an entire suite was missing.
+      #
+      # 28 tests across 4 binaries as of 2026-11-30:
+      #   lifecycle.rs   5  — create -> transfer -> redeem -> cannot redeem twice
+      #   adversarial.rs 13 — the rejection matrix
+      #   protocol.rs    9  — admin surface + PDA binding
+      #   smoke.rs       1  — harness loads the real programs
+      - name: integration tests (lifecycle, adversarial, protocol, smoke)
         working-directory: tests/integration
         run: |
-          out=$(cargo test -- --nocapture 2>&1)
-          echo "$out"
-          n=$(printf '%s' "$out" | grep -oE '[0-9]+ passed' | awk '{s+=$1} END {print s+0}')
-          echo "total passed: $n"
-          test "$n" -ge 10 || { echo "::error::expected >=10 passing tests, got $n"; exit 1; }
+          set -o pipefail
+          cargo test -- --nocapture 2>&1 | tee /tmp/it.log
+          echo "--- suite accounting ---"
+          fail=0
+
+          # Each named binary must appear AND must have run a non-zero count.
+          # A deleted or renamed test file is a silent loss of coverage, so it
+          # fails the job rather than quietly lowering the total.
+          for t in lifecycle adversarial protocol smoke; do
+            if ! grep -qE "Running tests[/\\\\]$t\.rs" /tmp/it.log; then
+              echo "::error::test binary '$t' did not run at all"; fail=1; continue
+            fi
+            echo "  $t: present"
+          done
+
+          # Refuse a run where any binary reported zero tests.
+          if grep -qE '^running 0 tests' /tmp/it.log; then
+            zero=$(grep -cE '^running 0 tests' /tmp/it.log)
+            # 2 are expected and harmless: the empty lib unittest harness and
+            # the empty doc-test harness. More than that means a real suite
+            # compiled to nothing.
+            if [ "$zero" -gt 2 ]; then
+              echo "::error::$zero binaries ran 0 tests (expected at most 2 empty harnesses)"; fail=1
+            fi
+          fi
+
+          n=$(grep -oE '[0-9]+ passed' /tmp/it.log | awk '{s+=$1} END {print s+0}')
+          f=$(grep -oE '[0-9]+ failed' /tmp/it.log | awk '{s+=$1} END {print s+0}')
+          echo "  total passed: $n   total failed: $f"
+          [ "$f" -eq 0 ] || { echo "::error::$f test(s) failed"; fail=1; }
+          [ "$n" -ge 28 ] || { echo "::error::expected >=28 passing tests, got $n"; fail=1; }
+          exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: program-test-logs, path: target/test-logs/ }
