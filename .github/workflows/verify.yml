@@ -131,12 +131,14 @@ jobs:
       # principle disagree, and the count was a bare total that could be met
       # while an entire suite was missing.
       #
-      # 28 tests across 4 binaries as of 2026-11-30:
-      #   lifecycle.rs   5  — create -> transfer -> redeem -> cannot redeem twice
+      # 46 tests across 6 binaries as of 2026-11-30:
       #   adversarial.rs 13 — the rejection matrix
-      #   protocol.rs    9  — admin surface + PDA binding
-      #   smoke.rs       1  — harness loads the real programs
-      - name: integration tests (lifecycle, adversarial, protocol, smoke)
+      #   token2022.rs   10 — every allowed/rejected extension, executed
+      #   protocol.rs     9 — admin surface + PDA binding
+      #   concurrent.rs   8 — one position pays exactly once
+      #   lifecycle.rs    5 — create -> transfer -> redeem -> cannot redeem twice
+      #   smoke.rs        1 — harness loads the real programs
+      - name: integration tests (all six binaries)
         working-directory: tests/integration
         run: |
           set -o pipefail
@@ -147,7 +149,7 @@ jobs:
           # Each named binary must appear AND must have run a non-zero count.
           # A deleted or renamed test file is a silent loss of coverage, so it
           # fails the job rather than quietly lowering the total.
-          for t in lifecycle adversarial protocol smoke; do
+          for t in lifecycle adversarial protocol smoke token2022 concurrent; do
             if ! grep -qE "Running tests[/\\\\]$t\.rs" /tmp/it.log; then
               echo "::error::test binary '$t' did not run at all"; fail=1; continue
             fi
@@ -169,7 +171,7 @@ jobs:
           f=$(grep -oE '[0-9]+ failed' /tmp/it.log | awk '{s+=$1} END {print s+0}')
           echo "  total passed: $n   total failed: $f"
           [ "$f" -eq 0 ] || { echo "::error::$f test(s) failed"; fail=1; }
-          [ "$n" -ge 28 ] || { echo "::error::expected >=28 passing tests, got $n"; fail=1; }
+          [ "$n" -ge 46 ] || { echo "::error::expected >=46 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
@@ -225,6 +227,25 @@ jobs:
 
       - name: constraint and trigger tests
         run: npm run test:db
+        working-directory: backend
+
+      # 0004 is the proposed authorization model: a restricted `phew_api` role
+      # with NOBYPASSRLS, so request handling cannot reach every row the way a
+      # service_role connection can. Applied and tested here because an
+      # authorization model that has not been executed is a design document,
+      # not a control.
+      - name: apply the api-role authorization model (0004)
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0004_api_role_authz.sql
+        working-directory: backend
+      - name: 0004 is idempotent
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0004_api_role_authz.sql
+        working-directory: backend
+      - name: authorization model tests (isolation, nonce replay, least privilege)
+        run: |
+          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"                -f drizzle/tests/0004_authz_test.sql 2>&1 | tee /tmp/authz.log
+          n=$(grep -c 'PASS' /tmp/authz.log || true)
+          echo "authz assertions passed: $n"
+          test "$n" -ge 14 || { echo "::error::expected >=14 authz assertions, got $n"; exit 1; }
         working-directory: backend
 
   # ── supply chain ────────────────────────────────────────────────────────

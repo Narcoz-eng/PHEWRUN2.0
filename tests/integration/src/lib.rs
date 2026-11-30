@@ -583,3 +583,303 @@ pub fn allow_mint(
     };
     send(svm, &[ix], authority, &[])
 }
+
+// ══════════════════════════════════════════════════ Token-2022 extensions ══
+//
+// Encodings taken from spl-token-2022 7.0.0 source, not guessed:
+//   TokenInstruction discriminants are the enum's declaration order, so
+//   InitializeMint2 = 20 and InitializePermanentDelegate = 35 — both already
+//   proven working, which validates the indexing.
+//   COption<Pubkey> packs as [1, key(32)] or [0].
+//   OptionalNonZeroPubkey is a bare 32 bytes where all-zero means None.
+
+/// ExtensionType discriminants (declaration order in extension/mod.rs).
+pub mod ext {
+    pub const TRANSFER_FEE_CONFIG: u16 = 1;
+    pub const MINT_CLOSE_AUTHORITY: u16 = 3;
+    pub const CONFIDENTIAL_TRANSFER_MINT: u16 = 4;
+    pub const DEFAULT_ACCOUNT_STATE: u16 = 6;
+    pub const NON_TRANSFERABLE: u16 = 9;
+    pub const INTEREST_BEARING_CONFIG: u16 = 10;
+    pub const PERMANENT_DELEGATE: u16 = 12;
+    pub const TRANSFER_HOOK: u16 = 14;
+    pub const METADATA_POINTER: u16 = 18;
+    pub const SCALED_UI_AMOUNT: u16 = 25;
+    pub const PAUSABLE: u16 = 26;
+
+    pub fn name(d: u16) -> &'static str {
+        match d {
+            1 => "TransferFeeConfig", 3 => "MintCloseAuthority",
+            4 => "ConfidentialTransferMint", 6 => "DefaultAccountState",
+            9 => "NonTransferable", 10 => "InterestBearingConfig",
+            12 => "PermanentDelegate", 14 => "TransferHook",
+            18 => "MetadataPointer", 25 => "ScaledUiAmount", 26 => "Pausable",
+            _ => "<other>",
+        }
+    }
+}
+
+fn copt(k: Option<&Address>) -> Vec<u8> {
+    match k {
+        Some(a) => { let mut v = vec![1u8]; v.extend_from_slice(a.as_ref()); v }
+        None => vec![0u8],
+    }
+}
+
+/// Extension initializer instruction data, ready to send before InitializeMint2.
+pub enum T22Ext {
+    /// basis points + maximum fee
+    TransferFee { bps: u16, max_fee: u64 },
+    TransferHook { program: Address },
+    PermanentDelegate { delegate: Address },
+    /// 1 = Initialized, 2 = Frozen
+    DefaultAccountState { state: u8 },
+    NonTransferable,
+    MintCloseAuthority { authority: Address },
+    InterestBearing { rate_bps: i16 },
+    MetadataPointer { metadata: Address },
+    Pausable { authority: Address },
+}
+
+impl T22Ext {
+    /// On-chain TLV payload length for this extension.
+    ///
+    /// Token-2022's InitializeMint2 requires the account length to match the
+    /// declared extensions EXACTLY — an over-allocated account fails with
+    /// InvalidAccountData. These come from the extension structs in
+    /// spl-token-2022 7.0.0; the PermanentDelegate value is corroborated by a
+    /// working 202-byte mint (166 + 4 + 32).
+    pub fn tlv_len(&self) -> u64 {
+        match self {
+            // 32 + 32 + 8 + TransferFee(8+8+2) * 2
+            T22Ext::TransferFee { .. } => 108,
+            // authority 32 + program_id 32. Determined empirically: Token-2022
+            // accepts exactly 234 bytes (166 + 4 + 64). The `transferring`
+            // PodBool belongs to the TransferHookAccount extension, not the
+            // mint one, so 65 was wrong and failed InitializeMint2.
+            T22Ext::TransferHook { .. } => 64,
+            T22Ext::PermanentDelegate { .. } => 32,
+            T22Ext::DefaultAccountState { .. } => 1,
+            T22Ext::NonTransferable => 0,
+            T22Ext::MintCloseAuthority { .. } => 32,
+            // 32 + 8 + 2 + 8 + 2
+            T22Ext::InterestBearing { .. } => 52,
+            T22Ext::MetadataPointer { .. } => 64,
+            // authority 32 + paused PodBool 1
+            T22Ext::Pausable { .. } => 33,
+        }
+    }
+
+    pub fn data(&self, authority: &Address) -> Vec<u8> {
+        match self {
+            T22Ext::TransferFee { bps, max_fee } => {
+                let mut d = vec![26u8, 0];
+                d.extend_from_slice(&copt(Some(authority)));
+                d.extend_from_slice(&copt(Some(authority)));
+                d.extend_from_slice(&bps.to_le_bytes());
+                d.extend_from_slice(&max_fee.to_le_bytes());
+                d
+            }
+            T22Ext::TransferHook { program } => {
+                let mut d = vec![36u8, 0];
+                d.extend_from_slice(authority.as_ref()); // OptionalNonZeroPubkey
+                d.extend_from_slice(program.as_ref());
+                d
+            }
+            T22Ext::PermanentDelegate { delegate } => {
+                let mut d = vec![35u8];
+                d.extend_from_slice(delegate.as_ref());
+                d
+            }
+            T22Ext::DefaultAccountState { state } => vec![28u8, 0, *state],
+            T22Ext::NonTransferable => vec![32u8],
+            T22Ext::MintCloseAuthority { authority: a } => {
+                let mut d = vec![25u8];
+                d.extend_from_slice(&copt(Some(a)));
+                d
+            }
+            T22Ext::InterestBearing { rate_bps } => {
+                let mut d = vec![33u8, 0];
+                d.extend_from_slice(authority.as_ref()); // OptionalNonZeroPubkey
+                d.extend_from_slice(&rate_bps.to_le_bytes());
+                d
+            }
+            T22Ext::MetadataPointer { metadata } => {
+                let mut d = vec![39u8, 0];
+                d.extend_from_slice(authority.as_ref());
+                d.extend_from_slice(metadata.as_ref());
+                d
+            }
+            T22Ext::Pausable { authority: a } => {
+                let mut d = vec![44u8, 0];
+                d.extend_from_slice(a.as_ref());
+                d
+            }
+        }
+    }
+}
+
+/// Create a real Token-2022 mint carrying the given extensions.
+///
+/// Returns Err with the program's message if Token-2022 refuses the
+/// configuration, so a test can distinguish "the extension could not be
+/// created" from "our program rejected it".
+pub fn try_create_t22_mint(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    decimals: u8,
+    exts: &[T22Ext],
+) -> Result<Keypair, String> {
+    let mint = Keypair::new();
+    let t22 = addr(TOKEN22_ID);
+
+    // Exact length, not generous. A mint with NO extensions is plain
+    // Mint::LEN = 82; with extensions it is Account::LEN(165) + account_type(1)
+    // + sum(4 + tlv_len). Over-allocating fails InitializeMint2 with
+    // InvalidAccountData, which is how the first version of this helper broke
+    // all ten tests at once.
+    let space: u64 = if exts.is_empty() {
+        82
+    } else {
+        166 + exts.iter().map(|e| 4 + e.tlv_len()).sum::<u64>()
+    };
+
+    let mut create = vec![0u8, 0, 0, 0];
+    create.extend_from_slice(&50_000_000u64.to_le_bytes());
+    create.extend_from_slice(&space.to_le_bytes());
+    create.extend_from_slice(t22.as_ref());
+
+    let mut ixs = vec![Instruction {
+        program_id: addr(SYSTEM_ID),
+        accounts: vec![
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new(mint.pubkey(), true),
+        ],
+        data: create,
+    }];
+
+    for e in exts {
+        ixs.push(Instruction {
+            program_id: t22,
+            accounts: vec![AccountMeta::new(mint.pubkey(), false)],
+            data: e.data(&payer.pubkey()),
+        });
+    }
+
+    let mut init = vec![20u8, decimals];
+    init.extend_from_slice(payer.pubkey().as_ref());
+    init.push(0);
+    ixs.push(Instruction {
+        program_id: t22,
+        accounts: vec![AccountMeta::new(mint.pubkey(), false)],
+        data: init,
+    });
+
+    send(svm, &ixs, payer, &[&mint])?;
+    Ok(mint)
+}
+
+/// Parse the extension discriminants actually present on a Token-2022 mint.
+///
+/// Layout: base mint 0..82, padding to 165, account_type at 165, then TLV
+/// entries of (type u16 LE, len u16 LE, data).
+///
+/// Every extension test asserts against this BEFORE exercising our program, so
+/// a mis-encoded initializer fails loudly instead of producing a false pass on
+/// a mint that never had the extension.
+pub fn mint_extensions(svm: &LiteSVM, mint: &Address) -> Vec<u16> {
+    let a = svm.get_account(mint).expect("mint must exist");
+    let d = &a.data;
+    let mut out = Vec::new();
+    if d.len() <= 166 {
+        return out;
+    }
+    let mut i = 166usize;
+    while i + 4 <= d.len() {
+        let t = u16::from_le_bytes([d[i], d[i + 1]]);
+        let l = u16::from_le_bytes([d[i + 2], d[i + 3]]) as usize;
+        if t == 0 {
+            break; // Uninitialized => end of TLV
+        }
+        out.push(t);
+        i += 4 + l;
+    }
+    out
+}
+
+// ═══════════════════════════════════════ precise transaction/slot control ══
+//
+// The concurrency tests must distinguish two completely different outcomes:
+//
+//   AlreadyProcessed  -> the RUNTIME deduplicated an identical transaction.
+//                        Proves nothing about the program.
+//   Custom(6005)      -> the PROGRAM's own AlreadyRedeemed guard fired.
+//                        This is the actual double-redemption protection.
+//
+// Collapsing the two would be the single easiest way to fake a passing
+// concurrency result, so these helpers keep blockhash and slot explicit
+// instead of hiding them inside `send`.
+
+pub fn expire_blockhash(svm: &mut LiteSVM) {
+    svm.expire_blockhash();
+}
+
+pub fn current_slot(svm: &LiteSVM) -> u64 {
+    svm.get_sysvar::<Clock>().slot
+}
+
+pub fn warp_slots(svm: &mut LiteSVM, n: u64) {
+    let s = current_slot(svm);
+    svm.warp_to_slot(s + n);
+}
+
+/// Build a signed transaction against the CURRENT blockhash, without sending.
+///
+/// Lets two competing transactions be constructed before either is submitted:
+/// build A, call `expire_blockhash`, build B — now A and B carry different
+/// blockhashes and neither can be dismissed as a duplicate of the other.
+///
+/// The blockhash type is deliberately not named in this signature: pinning
+/// `solana-hash` as a direct dependency drags in an incompatible
+/// `solana-account 4.7.0` and breaks the whole test crate's resolution.
+pub fn build_tx(
+    svm: &LiteSVM,
+    ixs: &[Instruction],
+    payer: &Keypair,
+    extra: &[&Keypair],
+) -> Transaction {
+    let mut signers: Vec<&Keypair> = vec![payer];
+    signers.extend_from_slice(extra);
+    Transaction::new_signed_with_payer(
+        ixs, Some(&payer.pubkey()), &signers, svm.latest_blockhash(),
+    )
+}
+
+/// Submit a pre-built transaction. No implicit blockhash expiry.
+pub fn submit(svm: &mut LiteSVM, tx: Transaction) -> Result<(), String> {
+    svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?}", e.err))
+}
+
+/// Classify an error so a test can assert WHICH mechanism rejected it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Reject {
+    /// Runtime deduplication — NOT the program's protection.
+    RuntimeDedup,
+    /// The program's AlreadyRedeemed guard.
+    ProgramAlreadyRedeemed,
+    /// Blockhash no longer in the recent-blockhash queue.
+    BlockhashExpired,
+    Other(String),
+}
+
+pub fn classify(err: &str) -> Reject {
+    if err.contains("AlreadyProcessed") {
+        Reject::RuntimeDedup
+    } else if err.contains("Custom(6005)") {
+        Reject::ProgramAlreadyRedeemed
+    } else if err.contains("BlockhashNotFound") {
+        Reject::BlockhashExpired
+    } else {
+        Reject::Other(err.to_string())
+    }
+}
