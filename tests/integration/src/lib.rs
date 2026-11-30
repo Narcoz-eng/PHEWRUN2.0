@@ -13,6 +13,7 @@ use solana_keypair::Keypair;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
 use std::str::FromStr;
+use std::sync::OnceLock;
 
 pub const CORE_ID: &str = "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d";
 pub const LOCK_ID: &str = "PhewLock11111111111111111111111111111111111";
@@ -62,20 +63,53 @@ pub fn ata(owner: &Address, mint: &Address, token_program: &Address) -> Address 
     .0
 }
 
+/// The five program binaries, read from disk ONCE per test process.
+///
+/// Every test previously called `add_program_from_file` five times, so a
+/// 61-test run opened these files 305 times. Caching removes 300 of those and
+/// is measurably faster.
+///
+/// It does NOT fix the intermittent full-suite failure, and should not be
+/// described as doing so — the failures continued at the same rate immediately
+/// after introducing it. See docs/security/final-security-validation.md for the
+/// diagnosis: the signature is a test BINARY failing to launch (no test named,
+/// no panic, the run stops partway because cargo aborts), the failures cluster
+/// in the first runs after a rebuild, and 12 consecutive runs with no rebuild
+/// all pass. That points at the Windows host locking freshly-written .exe
+/// files, not at anything in this code. No retry is wrapped around it.
+static PROGRAMS: OnceLock<Vec<(Address, Vec<u8>)>> = OnceLock::new();
+
+fn programs() -> &'static Vec<(Address, Vec<u8>)> {
+    PROGRAMS.get_or_init(|| {
+        [
+            (CORE_ID, "../../.tmp/mpl_core.so"),
+            (TOKEN_ID, "../../.tmp/spl_token.so"),
+            (TOKEN22_ID, "../../.tmp/spl_token_2022.so"),
+            (ATA_ID, "../../.tmp/spl_ata.so"),
+            (LOCK_ID, "../../target/deploy/phew_lock.so"),
+        ]
+        .iter()
+        .map(|(id, path)| {
+            let bytes = std::fs::read(path).unwrap_or_else(|e| {
+                panic!("read {path}: {e}. For phew_lock.so run `cargo build-sbf` first.")
+            });
+            assert!(!bytes.is_empty(), "{path} is empty");
+            (addr(id), bytes)
+        })
+        .collect()
+    })
+}
+
 /// LiteSVM preloaded with every real program the protocol touches.
 pub fn svm_with_programs() -> LiteSVM {
     let mut svm = LiteSVM::new();
-    for (id, path) in [
-        (CORE_ID, "../../.tmp/mpl_core.so"),
-        (TOKEN_ID, "../../.tmp/spl_token.so"),
-        (TOKEN22_ID, "../../.tmp/spl_token_2022.so"),
-        (ATA_ID, "../../.tmp/spl_ata.so"),
-    ] {
-        svm.add_program_from_file(addr(id), path)
-            .unwrap_or_else(|e| panic!("load {id} from {path}: {e:?}"));
+    for (id, bytes) in programs() {
+        // The Result must not be discarded: a failed load would leave a
+        // half-configured VM and every later assertion would fail for a
+        // confusing reason instead of this one.
+        svm.add_program(*id, bytes)
+            .unwrap_or_else(|e| panic!("add_program {id}: {e:?}"));
     }
-    svm.add_program_from_file(lock_id(), "../../target/deploy/phew_lock.so")
-        .expect("load phew_lock.so — run `cargo build-sbf` first");
     svm
 }
 
@@ -1068,4 +1102,87 @@ fn hex_to_bytes(h: &str) -> Vec<u8> {
     (0..h.len()).step_by(2)
         .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
         .collect()
+}
+
+/// Create a legacy SPL Token mint WITH a freeze authority.
+///
+/// `freeze_authority` is a BASE SPL Token field, not an extension, so no
+/// extension allow-list can see it. Any mint that has one lets that key freeze
+/// an arbitrary token account via FreezeAccount (instruction 10).
+pub fn create_mint_with_freeze_authority(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    decimals: u8,
+    freeze_authority: &Address,
+) -> Keypair {
+    let mint = Keypair::new();
+    let token = addr(TOKEN_ID);
+
+    let mut create = vec![0u8, 0, 0, 0];
+    create.extend_from_slice(&10_000_000u64.to_le_bytes());
+    create.extend_from_slice(&82u64.to_le_bytes());
+    create.extend_from_slice(token.as_ref());
+
+    // InitializeMint2: COption::Some(freeze_authority) packs as [1, key(32)].
+    let mut init = vec![20u8, decimals];
+    init.extend_from_slice(payer.pubkey().as_ref());
+    init.push(1);
+    init.extend_from_slice(freeze_authority.as_ref());
+
+    send(svm, &[
+        Instruction {
+            program_id: addr(SYSTEM_ID),
+            accounts: vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new(mint.pubkey(), true),
+            ],
+            data: create,
+        },
+        Instruction { program_id: token, accounts: vec![AccountMeta::new(mint.pubkey(), false)], data: init },
+    ], payer, &[&mint]).expect("create mint with freeze authority");
+    mint
+}
+
+/// SPL Token / Token-2022 FreezeAccount = 10, ThawAccount = 11.
+/// Accounts: account (writable), mint, freeze_authority (signer).
+pub fn freeze_account(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    account: &Address,
+    mint: &Address,
+    freeze_authority: &Keypair,
+    token_program: &Address,
+    freeze: bool,
+) -> Result<(), String> {
+    let ix = Instruction {
+        program_id: *token_program,
+        accounts: vec![
+            AccountMeta::new(*account, false),
+            AccountMeta::new_readonly(*mint, false),
+            AccountMeta::new_readonly(freeze_authority.pubkey(), true),
+        ],
+        data: vec![if freeze { 10u8 } else { 11u8 }],
+    };
+    let extra: Vec<&Keypair> = if freeze_authority.pubkey() == payer.pubkey() { vec![] } else { vec![freeze_authority] };
+    send(svm, &[ix], payer, &extra)
+}
+
+/// SPL token account state byte: offset 108. 0=Uninitialized, 1=Initialized, 2=Frozen.
+pub fn token_account_state(svm: &LiteSVM, account: &Address) -> u8 {
+    let a = svm.get_account(account).expect("token account");
+    assert!(a.data.len() > 108, "not an SPL token account");
+    a.data[108]
+}
+
+/// Mint's freeze_authority, read from the base mint layout.
+/// Layout: mint_authority COption(4+32) | supply 8 | decimals 1 | is_initialized 1
+///         | freeze_authority COption(4+32) at offset 46
+pub fn mint_freeze_authority(svm: &LiteSVM, mint: &Address) -> Option<Address> {
+    let a = svm.get_account(mint)?;
+    if a.data.len() < 82 { return None; }
+    let tag = u32::from_le_bytes(a.data[46..50].try_into().unwrap());
+    if tag == 0 { return None; }
+    let mut b = [0u8; 32];
+    b.copy_from_slice(&a.data[50..82]);
+    Some(Address::from(b))
 }

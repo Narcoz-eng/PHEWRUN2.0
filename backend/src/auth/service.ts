@@ -51,6 +51,25 @@ export class AuthError extends Error {
   }
 }
 
+/**
+ * Run `fn` with the `phew_api` role active.
+ *
+ * Needed because the production runtime role (`phew_api_login`, 0006) is
+ * NOINHERIT: it holds `phew_api`'s privileges only after an explicit SET ROLE.
+ * Without this, `issue_nonce` and friends fail with `permission denied` on the
+ * real runtime connection — found by connecting as that role instead of
+ * asserting its attributes from an owner session.
+ *
+ * Harmless when the connection is already `phew_api` or the owner. Scoped to a
+ * transaction so it cannot leak across a pooled connection.
+ */
+async function asApiRole<T>(sql: Sql, fn: (tx: Sql) => Promise<T>): Promise<T> {
+  return sql.begin(async (tx) => {
+    await tx`SET LOCAL ROLE phew_api`;
+    return fn(tx as unknown as Sql);
+  }) as Promise<T>;
+}
+
 /** sha256 hex. Only the hash of a bearer token is ever stored. */
 function sha256Hex(s: string): string {
   return createHash('sha256').update(s, 'utf8').digest('hex');
@@ -74,9 +93,9 @@ export async function issueNonce(
   if (!domain || domain.length > 253) throw new AuthError('bad_domain', 'domain is missing or too long');
   if (ttlSeconds <= 0 || ttlSeconds > 900) throw new AuthError('bad_ttl', 'ttl must be in (0, 900] seconds');
 
-  const rows = await sql<{ nonce: string; issued_at: Date; expires_at: Date }[]>`
+  const rows = await asApiRole(sql, (tx) => tx<{ nonce: string; issued_at: Date; expires_at: Date }[]>`
     SELECT * FROM issue_nonce(${wallet}, ${domain}, ${action},
-                              ${`${ttlSeconds} seconds`}::interval)`;
+                              ${`${ttlSeconds} seconds`}::interval)`);
   const r = rows[0];
   if (!r) throw new AuthError('nonce_failed', 'issue_nonce returned no row');
 
@@ -132,9 +151,9 @@ export async function verifyAndCreateSession(
     throw new AuthError('bad_signature', 'signature is missing');
   }
 
-  const claimed = await sql<{
+  const claimed = await asApiRole(sql, (tx) => tx<{
     wallet: string; domain: string; action: string; issued_at: Date; expires_at: Date;
-  }[]>`SELECT * FROM claim_nonce(${nonce})`;
+  }[]>`SELECT * FROM claim_nonce(${nonce})`);
 
   const row = claimed[0];
   if (!row || row.wallet === null) {
@@ -173,9 +192,9 @@ export async function verifyAndCreateSession(
   const ttl = params.sessionTtlSeconds ?? 3600;
   if (ttl <= 0 || ttl > 86400) throw new AuthError('bad_ttl', 'session ttl must be in (0, 86400]');
 
-  const exp = await sql<{ create_session: Date }[]>`
+  const exp = await asApiRole(sql, (tx) => tx<{ create_session: Date }[]>`
     SELECT create_session(${sha256Hex(token)}, ${row.wallet}, ${row.domain},
-                          ${`${ttl} seconds`}::interval)`;
+                          ${`${ttl} seconds`}::interval)`);
   const expiresAt = exp[0]?.create_session;
   if (!expiresAt) throw new AuthError('session_failed', 'create_session returned no row');
 
@@ -191,23 +210,23 @@ export interface Authenticated {
 /** Resolve a bearer token to the wallet it was bound to, or null. */
 export async function authenticate(sql: Sql, token: string | undefined): Promise<Authenticated | null> {
   if (typeof token !== 'string' || token.length === 0 || token.length > 512) return null;
-  const rows = await sql<{ wallet: string; domain: string; expires_at: Date }[]>`
-    SELECT * FROM resolve_session(${sha256Hex(token)})`;
+  const rows = await asApiRole(sql, (tx) => tx<{ wallet: string; domain: string; expires_at: Date }[]>`
+    SELECT * FROM resolve_session(${sha256Hex(token)})`);
   const r = rows[0];
   if (!r || r.wallet === null) return null;
   return { wallet: r.wallet, domain: r.domain, expiresAt: r.expires_at };
 }
 
 export async function revokeSession(sql: Sql, token: string): Promise<boolean> {
-  const rows = await sql<{ revoke_session: boolean }[]>`
-    SELECT revoke_session(${sha256Hex(token)})`;
+  const rows = await asApiRole(sql, (tx) => tx<{ revoke_session: boolean }[]>`
+    SELECT revoke_session(${sha256Hex(token)})`);
   return rows[0]?.revoke_session === true;
 }
 
 export async function revokeWalletSessions(sql: Sql, wallet: string): Promise<number> {
   if (!isAddress(wallet)) throw new AuthError('bad_wallet', 'wallet is not a base58 address');
-  const rows = await sql<{ revoke_wallet_sessions: number }[]>`
-    SELECT revoke_wallet_sessions(${wallet})`;
+  const rows = await asApiRole(sql, (tx) => tx<{ revoke_wallet_sessions: number }[]>`
+    SELECT revoke_wallet_sessions(${wallet})`);
   return Number(rows[0]?.revoke_wallet_sessions ?? 0);
 }
 

@@ -57,4 +57,6 @@ pub enum PhewError {
     MutableTransferFee,
     #[msg("mint charges a non-zero transfer fee; redemption would deliver less than the recorded par")]
     NonZeroTransferFee,
+    #[msg("mint has a live freeze authority; it could freeze the vault after the lock and strand the principal forever")]
+    MintHasFreezeAuthority,
 }

@@ -18,7 +18,9 @@
     "db:studio": "drizzle-kit studio",
     "check": "npm run guard && npm run typecheck && npm test",
     "test:db": "node --test --experimental-strip-types \"src/db/*.test.ts\"",
-    "test:auth": "node --test --experimental-strip-types \"src/auth/e2e.test.ts\""
+    "test:auth": "node --test --experimental-strip-types \"src/auth/e2e.test.ts\"",
+    "test:role": "node --test --experimental-strip-types \"src/auth/runtime-role.test.ts\"",
+    "test:http": "node --test --experimental-strip-types \"src/http/*.test.ts\""
   },
   "dependencies": {
     "@solana/kit": "8.6.0",

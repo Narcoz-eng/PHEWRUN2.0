@@ -131,15 +131,16 @@ jobs:
       # principle disagree, and the count was a bare total that could be met
       # while an entire suite was missing.
       #
-      # 56 tests across 7 binaries as of 2026-11-30:
+      # 61 tests across 8 binaries as of 2026-11-30:
       #   adversarial.rs 13 — the rejection matrix
       #   token2022.rs   13 — every extension relevant to custody, executed
       #   protocol.rs     9 — admin surface + PDA binding
       #   concurrent.rs   8 — one position pays exactly once
       #   transferfee.rs  7 — R-06 transfer-fee integrity
+      #   freeze.rs       5 — T-1/T-1b freeze-authority custody
       #   lifecycle.rs    5 — create -> transfer -> redeem -> cannot redeem twice
       #   smoke.rs        1 — harness loads the real programs
-      - name: integration tests (all seven binaries)
+      - name: integration tests (all eight binaries)
         working-directory: tests/integration
         run: |
           set -o pipefail
@@ -150,7 +151,7 @@ jobs:
           # Each named binary must appear AND must have run a non-zero count.
           # A deleted or renamed test file is a silent loss of coverage, so it
           # fails the job rather than quietly lowering the total.
-          for t in lifecycle adversarial protocol smoke token2022 concurrent transferfee; do
+          for t in lifecycle adversarial protocol smoke token2022 concurrent transferfee freeze; do
             if ! grep -qE "Running tests[/\\\\]$t\.rs" /tmp/it.log; then
               echo "::error::test binary '$t' did not run at all"; fail=1; continue
             fi
@@ -172,7 +173,7 @@ jobs:
           f=$(grep -oE '[0-9]+ failed' /tmp/it.log | awk '{s+=$1} END {print s+0}')
           echo "  total passed: $n   total failed: $f"
           [ "$f" -eq 0 ] || { echo "::error::$f test(s) failed"; fail=1; }
-          [ "$n" -ge 56 ] || { echo "::error::expected >=56 passing tests, got $n"; fail=1; }
+          [ "$n" -ge 61 ] || { echo "::error::expected >=61 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
@@ -263,6 +264,50 @@ jobs:
           echo "auth e2e: $p passed, $f failed"
           [ "$f" -eq 0 ] || { echo "::error::auth e2e failures"; exit 1; }
           [ "$p" -ge 29 ] || { echo "::error::expected >=29 auth e2e tests, got $p"; exit 1; }
+        working-directory: backend
+
+      # 0006 creates the dedicated runtime LOGIN role. Its own verification
+      # block fails the migration if the role can escape, owns anything, or if
+      # any SECURITY DEFINER function lacks a pinned search_path.
+      - name: apply runtime role isolation (0006)
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0006_runtime_role_isolation.sql
+        working-directory: backend
+      - name: 0006 is idempotent
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0006_runtime_role_isolation.sql
+        working-directory: backend
+      - name: runtime role assertions + SECURITY DEFINER audit
+        run: |
+          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"                -f drizzle/tests/0006_runtime_role_test.sql 2>&1 | tee /tmp/role.log
+          n=$(grep -c 'PASS' /tmp/role.log || true)
+          echo "runtime-role assertions passed: $n"
+          test "$n" -ge 8 || { echo "::error::expected >=8 role assertions, got $n"; exit 1; }
+        working-directory: backend
+
+      # Connects AS phew_api_login and tries to escape. Asserting role
+      # attributes from an owner session is not the same as attempting the
+      # escape from the restricted session.
+      - name: runtime role escape attempts, from the restricted connection
+        run: |
+          set -o pipefail
+          npm run test:role 2>&1 | tee /tmp/rolets.log
+          p=$(grep -oE '^. pass [0-9]+' /tmp/rolets.log | grep -oE '[0-9]+' || echo 0)
+          f=$(grep -oE '^. fail [0-9]+' /tmp/rolets.log | grep -oE '[0-9]+' || echo 1)
+          echo "runtime role tests: $p passed, $f failed"
+          [ "$f" -eq 0 ] || { echo "::error::runtime role failures"; exit 1; }
+          [ "$p" -ge 13 ] || { echo "::error::expected >=13, got $p"; exit 1; }
+        working-directory: backend
+
+      # The complete HTTP-to-database path through Fastify's real request
+      # lifecycle (router, hooks, schema validation, error handling).
+      - name: HTTP authentication integration
+        run: |
+          set -o pipefail
+          npm run test:http 2>&1 | tee /tmp/http.log
+          p=$(grep -oE '^. pass [0-9]+' /tmp/http.log | grep -oE '[0-9]+' || echo 0)
+          f=$(grep -oE '^. fail [0-9]+' /tmp/http.log | grep -oE '[0-9]+' || echo 1)
+          echo "http tests: $p passed, $f failed"
+          [ "$f" -eq 0 ] || { echo "::error::http failures"; exit 1; }
+          [ "$p" -ge 23 ] || { echo "::error::expected >=23, got $p"; exit 1; }
         working-directory: backend
 
       - name: authorization model tests (isolation, nonce replay, least privilege)

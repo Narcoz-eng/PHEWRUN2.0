@@ -39,6 +39,46 @@ pub const NEVER_ALLOWED: &[ExtensionType] = &[
     ExtensionType::MintCloseAuthority,  // mint can be re-created with new extensions
 ];
 
+/// Freeze-authority rejection (T-1b).
+///
+/// `freeze_authority` is a field on the BASE mint, not an extension, so no
+/// extension allow-list can see it — and this program previously contained no
+/// reference to freeze at all. The consequence was demonstrated on a plain
+/// legacy SPL Token mint with no extensions whatsoever:
+///
+///   lock accepted, vault holds 200_000
+///   freeze authority calls FreezeAccount(vault)
+///   redeem -> Custom(17) AccountFrozen, delivered 0
+///   position still ACTIVE, so the holder retries forever and always fails
+///   200_000 permanently inaccessible
+///
+/// The destination is equally exposed: freezing the claimant's own token
+/// account blocks the transfer too, so an attacker can target the user rather
+/// than the protocol.
+///
+/// This is the mechanism behind what was filed as T-1. `DefaultAccountState`
+/// turned out to be the narrower half of the problem — changing the default
+/// affects only accounts created afterwards, and Token-2022 refuses
+/// `DefaultAccountState = Frozen` on a mint with no freeze authority at all.
+/// The freeze authority is the part that strands funds.
+///
+/// A `None` freeze authority is permanent: `SetAuthority` cannot install one
+/// where none exists, so this check at lock time holds for the life of the
+/// position.
+fn validate_no_freeze_authority(mint_info: &AccountInfo) -> Result<()> {
+    let data = mint_info.try_borrow_data()?;
+    // The base mint layout is byte-identical between spl-token and
+    // spl-token-2022, and `unpack` handles the no-extension case, so one path
+    // covers both programs.
+    let state = StateWithExtensions::<T22Mint>::unpack(&data)
+        .map_err(|_| error!(PhewError::UnsupportedMintState))?;
+    if Option::<Pubkey>::from(state.base.freeze_authority).is_some() {
+        msg!("mint has a freeze authority; the vault could be frozen after the lock");
+        return err!(PhewError::MintHasFreezeAuthority);
+    }
+    Ok(())
+}
+
 /// Transfer-fee integrity (R-06).
 ///
 /// Two separate, demonstrated defects made the previous handling unsafe:
@@ -103,10 +143,12 @@ pub fn validate_mint(
     token_program_id: &Pubkey,
     override_present: bool,
 ) -> Result<()> {
-    // Legacy SPL Token has no extensions and nothing to check.
+    // Legacy SPL Token has no extensions — but it DOES have a freeze
+    // authority, which is why this path can no longer return early without
+    // looking at the mint (T-1b).
     if *token_program_id == spl_token::ID {
         require_keys_eq!(*mint_info.owner, spl_token::ID, PhewError::WrongTokenProgram);
-        return Ok(());
+        return validate_no_freeze_authority(mint_info);
     }
 
     require_keys_eq!(*token_program_id, spl_token_2022::ID, PhewError::WrongTokenProgram);
@@ -132,8 +174,9 @@ pub fn validate_mint(
 
     // Checked AFTER the allow-list, and deliberately NOT subject to
     // `override_present`: an admin must not be able to admit a mint that can
-    // confiscate principal, exactly as with NEVER_ALLOWED.
+    // confiscate principal or strand it, exactly as with NEVER_ALLOWED.
     validate_transfer_fee(&state)?;
+    validate_no_freeze_authority(mint_info)?;
     Ok(())
 }
 
@@ -148,7 +191,7 @@ pub fn validate_redeemable(
     token_program_id: &Pubkey,
 ) -> Result<()> {
     if *token_program_id == spl_token::ID {
-        return Ok(());
+        return validate_no_freeze_authority(mint_info);
     }
     let data = mint_info.try_borrow_data()?;
     let state = StateWithExtensions::<T22Mint>::unpack(&data)
@@ -169,5 +212,6 @@ pub fn validate_redeemable(
     // a mint that somehow acquires a fee cannot quietly shortchange a
     // withdrawal that the program has already committed to paying.
     validate_transfer_fee(&state)?;
+    validate_no_freeze_authority(mint_info)?;
     Ok(())
 }
