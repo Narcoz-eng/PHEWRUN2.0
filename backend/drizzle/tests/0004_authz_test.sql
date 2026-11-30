@@ -1,3 +1,9 @@
+-- NOTE on ordering: as of 0005, `phew_api` cannot call set_config at all, so
+-- a handler cannot overwrite app.wallet and promote itself. These blocks
+-- therefore establish the GUC first and drop to the restricted role second.
+-- Production code does the equivalent through begin_session(), which is
+-- SECURITY DEFINER and write-once; see src/auth/service.ts.
+
 -- Executable tests for the 0004 authorization model.
 -- Each block RAISEs on failure, so a non-zero psql exit means a real failure.
 
@@ -64,8 +70,8 @@ RESET ROLE;
 DO $$
 DECLARE n int; amt bigint;
 BEGIN
+    PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   SET LOCAL ROLE phew_api;
-  PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   SELECT count(*) INTO n FROM positions;
   IF n <> 1 THEN RAISE EXCEPTION 'T2 FAIL: A saw % positions, expected 1', n; END IF;
   SELECT amount_received INTO amt FROM positions;
@@ -90,8 +96,8 @@ RESET ROLE;
 DO $$
 DECLARE amt bigint;
 BEGIN
+    PERFORM set_config('app.wallet','BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',true);
   SET LOCAL ROLE phew_api;
-  PERFORM set_config('app.wallet','BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',true);
   SELECT amount_received INTO amt FROM positions
     WHERE position_pda = 'pdaAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
   IF amt IS NOT NULL THEN
@@ -105,8 +111,8 @@ RESET ROLE;
 DO $$
 DECLARE n int;
 BEGIN
+    PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   SET LOCAL ROLE phew_api;
-  PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   SELECT count(*) INTO n FROM wallets WHERE address <> 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' AND is_public = false;
   IF n <> 0 THEN RAISE EXCEPTION 'T4 FAIL: A saw % foreign private profiles', n; END IF;
   SELECT count(*) INTO n FROM wallets;
@@ -121,8 +127,8 @@ RESET ROLE;
 DO $$
 DECLARE n int;
 BEGIN
+    PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   SET LOCAL ROLE phew_api;
-  PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   UPDATE wallets SET display_name = 'hijacked'
     WHERE address = 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
   GET DIAGNOSTICS n = ROW_COUNT;
@@ -137,8 +143,8 @@ RESET ROLE;
 -- T6: the api role cannot reach protocol accounting at all (no GRANT).
 DO $$
 BEGIN
+    PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   SET LOCAL ROLE phew_api;
-  PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   BEGIN
     PERFORM count(*) FROM fee_ledger;
     RAISE EXCEPTION 'T6 FAIL: api role read fee_ledger';
@@ -152,8 +158,8 @@ RESET ROLE;
 DO $$
 DECLARE n int;
 BEGIN
+    PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   SET LOCAL ROLE phew_api;
-  PERFORM set_config('app.wallet','AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',true);
   BEGIN
     INSERT INTO audit_log (actor, action) VALUES ('BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB','forged');
     RAISE EXCEPTION 'T7 FAIL: forged an audit entry as another actor';
@@ -175,9 +181,9 @@ DO $$
 DECLARE v_nonce text; w1 text; w2 text;
 BEGIN
   SET LOCAL ROLE phew_api;
-  v_nonce := issue_nonce('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
-  w1 := claim_nonce(v_nonce);
-  w2 := claim_nonce(v_nonce);
+  SELECT n.nonce INTO v_nonce FROM issue_nonce('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA') n;
+  SELECT c.wallet INTO w1 FROM claim_nonce(v_nonce) c;
+  SELECT c.wallet INTO w2 FROM claim_nonce(v_nonce) c;
   IF w1 IS DISTINCT FROM 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' THEN
     RAISE EXCEPTION 'T8 FAIL: first claim did not return the wallet (got %)', w1;
   END IF;
@@ -194,10 +200,11 @@ DO $$
 -- auth_nonces_pkey on the second run.
 DECLARE v_nonce text := 'expired-' || replace(gen_random_uuid()::text,'-',''); w text;
 BEGIN
-  INSERT INTO auth_nonces (nonce, wallet, expires_at)
-    VALUES (v_nonce, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', now() - interval '1 second');
+  INSERT INTO auth_nonces (nonce, wallet, domain, action, issued_at, expires_at)
+    VALUES (v_nonce, 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+            'phew.run', 'sign-in', now() - interval '1 minute', now() - interval '1 second');
   SET LOCAL ROLE phew_api;
-  w := claim_nonce(v_nonce);
+  SELECT c.wallet INTO w FROM claim_nonce(v_nonce) c;
   IF w IS NOT NULL THEN RAISE EXCEPTION 'T9 FAIL: expired nonce was accepted'; END IF;
   RAISE NOTICE 'T9 PASS: expired nonce refused';
 END $$;
@@ -208,18 +215,18 @@ DO $$
 DECLARE w text;
 BEGIN
   SET LOCAL ROLE phew_api;
-  w := claim_nonce('never-issued');
+  SELECT c.wallet INTO w FROM claim_nonce('never-issued') c;
   IF w IS NOT NULL THEN RAISE EXCEPTION 'T10 FAIL: unknown nonce accepted'; END IF;
   BEGIN
-    PERFORM issue_nonce('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', interval '10 hours');
+    PERFORM * FROM issue_nonce('AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', 'phew.run', 'sign-in', interval '10 hours');
     RAISE EXCEPTION 'T10 FAIL: ttl ceiling not enforced';
   EXCEPTION WHEN raise_exception THEN
-    IF sqlerrm LIKE '%ttl above%' THEN
+    IF sqlerrm LIKE '%ttl must be%' THEN
       RAISE NOTICE 'T10 PASS: unknown nonce refused, ttl ceiling enforced';
     ELSE RAISE; END IF;
   END;
   BEGIN
-    PERFORM issue_nonce('not-a-base58-address!');
+    PERFORM * FROM issue_nonce('not-a-base58-address!');
     RAISE EXCEPTION 'T10 FAIL: accepted a malformed wallet';
   EXCEPTION WHEN raise_exception THEN
     IF sqlerrm LIKE '%base58%' THEN

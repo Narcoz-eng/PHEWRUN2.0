@@ -2,180 +2,258 @@
 
 Date: 2026-11-30 · Host: Windows 11, Node 24.12.0, rustc 1.100.1,
 platform-tools v1.52, litesvm 0.18.2, cargo-deny 0.22.2
+Artifact: `74cc7c6552511f49ef27bd3503feea2aa4fb2665cb1defc5d5276fdf4b76e104`
 
-**Phew Run is NOT declared secure and NOT mainnet-ready.** Independent external
-audit and remediation remain mandatory. This document records what has been
-executed, what has not, and every remaining Critical and High finding.
+**Phew Run is NOT declared secure and NOT mainnet-ready.** Independent
+external audit and remediation remain mandatory. Nothing has been pushed,
+deployed, or applied to production.
 
-## 1. Test accounting — unique tests vs total executions
+## 1. Did R-02 and R-06 get resolved?
 
-Kept separate, as required.
+### R-06 — Token-2022 transfer-fee integrity: **VERIFIED** for the implemented policy
 
-| Suite | Unique tests | Executions recorded | Environments |
+It was filed as High. It is **Critical**, and both defects were *executed*
+against the pre-fix program:
+
+| Defect | Promised | Delivered | Attacker needed? |
 |---|---|---|---|
-| backend unit (`npm test`) | **94** (21 suites) | 94 | Node 24 |
-| database invariants (`test:db`) | **18** | **36** | PG 17.6 + PG 16.10 |
-| authorization model | **14** assertions | **56** | PG 17.6 ×3 runs, PG 16.10 ×1 |
-| integration (LiteSVM, 6 binaries) | **46** | 46 | LiteSVM + real mainnet programs |
-| **Total** | **172 unique** | **232 executions** | |
+| Outbound-fee shortfall, honest static 5% mint | 95,000 | **90,250** | **no** |
+| Total confiscation, mutable fee authority | 99,000 | **0** | yes, the fee authority |
 
-Integration breakdown (6 binaries, all required by the CI guard):
+In the second case redemption **succeeded** — the NFT was consumed and the
+principal was gone, with no error for the user to retry.
 
-| Binary | Tests | Covers |
+Fixed by `validate_transfer_fee()`, called from both `validate_mint` and
+`validate_redeemable`, not gated on the admin override. A `TransferFeeConfig`
+mint is accepted only when the authority is `None` (so `SetTransferFee` fails
+`NoAuthorityExists` forever) **and** both fee entries are 0 bps.
+
+**Evidence:** `transferfee.rs`, 7 tests, exit 0. `f6` — promised 100,000,
+**delivered 100,000, shortfall 0**. `f7` — `SetTransferFee` after lock returns
+`Custom(29)`, and full par is still delivered three epochs later.
+
+**Open:** the Approach-A-versus-B economic policy. A excludes the entire
+fee-on-transfer market; B admits it safely by recording par net of the fee.
+Exact code for B is in `token-2022-validation.md` §1.3. **Your decision, not
+mine to take silently.**
+
+### R-02 — wallet authentication: **MITIGATED**, not VERIFIED
+
+Real Ed25519 verification via `node:crypto` (OpenSSL), a canonical message
+bound to six fields, an atomic single-use nonce, hashed bearer sessions, and a
+write-once database identity.
+
+**Evidence:** 17 unit + **29 end-to-end** + 14 SQL assertions, exit 0, on
+PostgreSQL 17.6 (three runs) and 16.10. The end-to-end suite drives the same
+functions a handler would call, with genuine keypairs — not SQL-only.
+
+The sharpest result: **8 concurrent replays of one valid nonce → exactly 1
+succeeds**, 7 rejected `nonce_invalid`, `used_at` set exactly once.
+
+**Why not VERIFIED:**
+
+1. **No HTTP layer.** `fastify` is still imported nowhere. CORS, CSRF, cookies,
+   TLS and header parsing are **NOT TESTED**.
+2. **0004 and 0005 are unapplied** to Supabase.
+3. **The production connection must log in as a role that cannot escape.**
+   Tests connect as owner and `SET LOCAL ROLE phew_api`; a compromised handler
+   could `RESET ROLE` and regain owner rights. Production needs a dedicated
+   `LOGIN` role whose only membership is `phew_api`. **Nothing enforces this
+   yet — it is the weakest link in the chain today.**
+4. Nothing has run on Linux or in CI.
+
+**The most serious hole fixed this phase was in my own code.**
+`withAuthenticatedTx` originally set `app.wallet` with `set_config`; a
+compromised handler in the same transaction could call `set_config` again and
+promote itself to any wallet. Now `app.wallet` is write-once via
+`begin_session` (SECURITY DEFINER, raises if already set) **and** `set_config`
+is revoked from `phew_api`. Proven by the e2e test *"a handler CANNOT change
+the established identity"*.
+
+## 2. Test accounting — unique vs executions
+
+| Suite | Unique | Executions (final sweep) |
 |---|---|---|
-| `adversarial.rs` | 13 | rejection matrix |
-| `token2022.rs` | 10 | allowed/rejected extensions |
-| `protocol.rs` | 9 | admin surface, fee ceiling, timelock, PDA binding |
-| `concurrent.rs` | 8 | one position pays exactly once |
-| `lifecycle.rs` | 5 | create → transfer → redeem → cannot redeem twice |
-| `smoke.rs` | 1 | harness loads the real programs |
+| backend unit (incl. 17 auth primitives) | **111** | 111 |
+| database invariants | **18** | 36 (PG 17.6 + 16.10) |
+| auth end-to-end | **29** | 58 (both versions) |
+| authorization model (SQL) | **14** | 28 (both versions) |
+| integration, LiteSVM, 7 binaries | **56** | 56 |
+| **Total** | **228 unique** | **289 executions** |
 
-**0 failures across all suites. 0 compiler warnings.**
+**0 failures. 0 compiler warnings.**
+
+Integration breakdown, all required by the CI guard:
+
+| Binary | Tests |
+|---|---|
+| `adversarial.rs` | 13 |
+| `token2022.rs` | 13 |
+| `protocol.rs` | 9 |
+| `concurrent.rs` | 8 |
+| `transferfee.rs` | 7 |
+| `lifecycle.rs` | 5 |
+| `smoke.rs` | 1 |
 
 Gates: SBF stack gate exit 0 · `cargo deny check advisories bans` exit 0 ·
 crypto backend guard exit 0 · `npm audit --audit-level=high` exit 0 ·
-artifact hash matches baseline.
+`check-artifact.sh` exit 0 (matches the approved baseline).
 
-## 2. The ten objectives
+## 3. Evidence levels
 
-| # | Objective | Status | Evidence |
+| Level | What reached it |
+|---|---|
+| **IMPLEMENTED** | `validate_transfer_fee`, auth service, 0004/0005, validator CI job, suite guard |
+| **COMPILED** | `cargo build-sbf` exit 0 (1293 symbols); `tsc --noEmit` exit 0; 7 test binaries, 0 warnings |
+| **LOCALLY EXECUTED** | all 289 executions above, on Windows |
+| **EXECUTED ON LINUX** | **nothing** |
+| **EXECUTED AGAINST THE FULL VALIDATOR** | **nothing** |
+| **INDEPENDENTLY AUDITED** | **nothing** |
+
+## 4. Risk register
+
+Format: severity · root cause · exploit scenario · mitigation · proving test ·
+remaining limitation · status.
+
+### Critical
+
+**C-1 — service-role backend would bypass RLS entirely**
+*Root cause:* `service_role` has `BYPASSRLS`; the plan of record had the
+backend connect with it. *Exploit:* one missing `WHERE wallet = $1` is a
+cross-user breach, not a bug. *Mitigation:* `phew_api` role with
+`NOBYPASSRLS`; RLS policies mirroring the on-chain owner rule; no grant at all
+on `fee_ledger`/`auth_nonces`/`auth_sessions`. *Proving test:* authz T1–T12 +
+e2e *"cross-user access is denied through the real handler path"*, *"the api
+role still cannot reach financial records"*. *Limitation:* **0004/0005
+unapplied; production must connect as a non-escapable LOGIN role (unenforced).**
+**Status: MITIGATED.**
+
+**C-2 — wallet ownership was never verified**
+*Root cause:* `app.wallet` had no trustworthy source. *Exploit:* any caller
+could assert any identity. *Mitigation:* Ed25519 verification over a
+server-reconstructed message bound to wallet/domain/action/nonce/issued-at/
+expiry; identity taken from server state only. *Proving test:* 29 e2e tests,
+notably *"rejects a forged wallet claim"*, *"rejects a signature made by the
+WRONG wallet"*, *"rejects a signature over a MODIFIED message"*.
+*Limitation:* no HTTP layer; L-3 role escape. **Status: MITIGATED.**
+
+### High
+
+| ID | Risk | Status | Proving test / blocker |
 |---|---|---|---|
-| 1 | Locked assets cannot be stolen | **PASSED** | `6000` for non-owners; vault authority is the position PDA; 13 adversarial cases all inert |
-| 2 | NFTs transfer without changing lock terms | **PASSED** | real `TransferV1`; `unlock_ts`/`created_ts`/`amount_received`/`original_depositor` byte-identical |
-| 3 | Only the current legitimate NFT owner can redeem | **PASSED** | `6000` for former owner post-transfer and for a racing attacker |
-| 4 | Redemption happens at the correct time | **PASSED** | `6004` at `unlock_ts - 1`, succeeds at exactly `unlock_ts` |
-| 5 | Unlocked positions redeemable immediately | **PASSED** | zero-lock redeemed in the same slot; expired lock redeemed while creation paused |
-| 6 | Principal cannot be redeemed twice | **PASSED** | `6005` across 8 competition shapes; 1-of-10 in a retry storm |
-| 7 | Unsupported token configurations cannot trap funds | **PARTIAL** | 5 of 6 `NEVER_ALLOWED` refused incl. admin override; ConfidentialTransferMint **NOT TESTED** |
-| 8 | Concurrent transactions cannot bypass protections | **PASSED (LiteSVM)** / **BLOCKED (validator)** | program guard proven; real scheduler unproven |
-| 9 | Backend authorization cannot expose or misassign assets | **PARTIAL** | model designed + 14 assertions passing; **no backend exists** |
-| 10 | Database and infrastructure security independently verified | **PARTIAL** | verified by me, not independently; CI never run |
-
-## 3. What changed this phase
-
-| Area | Before | After |
-|---|---|---|
-| Token-2022 | 1 extension tested | **10 tests**: 3 allowed, 5 forbidden ×2 (plain + override), override semantics |
-| Transfer-fee par accounting | untested | **EXECUTED** — 100,000 requested → 95,000 received → `amount_received` = 95,000 |
-| Concurrency | 1 single-transaction case | **8 tests** across 7 competition shapes, with dedup vs program-guard explicitly separated |
-| Backend authorization | unaddressed Critical | **designed + 14 assertions passing on two PG versions** |
-| Integration suite | 28 tests, 4 binaries | **46 tests, 6 binaries** |
-| CI suite accounting | bare total, ran `cargo test` twice | single run, all 6 binaries required, ≥46 passed, 0 failed; verified in 3 directions |
-| `sha2` yanked crate | undetected | caught by `yanked = "deny"`, bumped 0.11.2 → **0.11.3**, artifact hash unchanged |
-| Validator | asserted unavailable | **re-verified**: OS error 1314 at `solana-test-validator.rs:119`, remediation documented |
-
-## 4. Defects found in my own work, by executing it
-
-Recorded because they are the reason to execute rather than inspect:
-
-1. **`AlreadyProcessed` masquerading as double-redemption protection.** A
-   retried redemption builds a byte-identical message; the runtime deduplicated
-   it and the program was never invoked. The whole `concurrent.rs` suite is
-   built around not repeating this.
-2. **Over-allocated Token-2022 mints.** 700 bytes failed `InitializeMint2` with
-   `InvalidAccountData` for all ten tests, including the control. Correct is
-   82 bare, `166 + Σ(4 + tlv_len)` with extensions.
-3. **`TransferHook` sized 65 instead of 64** — I had included a field belonging
-   to the *account* extension, not the mint extension.
-4. **`gen_random_bytes` is pgcrypto**, which vanilla PostgreSQL lacks; the
-   authorization migration failed outright on clean PG 17. Now core
-   `gen_random_uuid()`.
-5. **Blockhash differentiation does not work in LiteSVM** —
-   `expire_blockhash()` invalidates the old hash, so six of eight concurrency
-   tests died with `BlockhashNotFound`. Fee-payer differentiation instead.
-6. **Non-re-runnable test fixtures**, twice (`auth_nonces` PK, `xp_events`
-   append-only). Fixed by asserting isolation properties and run-scoping ids.
-
-## 5. Risk register — Critical and High
-
-| ID | Sev | Risk | Status | Remediation | Remaining limitation |
-|---|---|---|---|---|---|
-| **R-01** | **Critical** | Backend connecting as `service_role` bypasses RLS entirely; all authorization becomes application code with no database backstop | **Mitigation designed + tested** (14 assertions, 2 PG versions) | Apply 0004; run request handlers as `phew_api` (`NOBYPASSRLS`); reserve `service_role` for indexer/migrations | 0004 **not applied** to Supabase; no backend exists to use it |
-| **R-02** | **Critical** | **Wallet ownership is never verified.** `app.wallet` — the identity every policy depends on — has no trustworthy source | **NOT IMPLEMENTED** | Implement ed25519 signed-message verification binding domain, nonce, issued-at, expiry | The entire authorization model is inert until this exists |
-| **R-03** | **High** | **Nothing has executed in CI.** Every result here is from one Windows host. Eight workflow corrections are themselves unverified | **NOT TESTED** | Push and run the workflow | Requires explicit authorization, not given |
-| **R-04** | **High** | `solana-test-validator` has never run: no deployment through the loader, no real CU metering, no real scheduler | **BLOCKED** — OS error 1314 (symlink privilege) | Windows Developer Mode, or elevated shell, or add a validator job to Linux CI (recommended) | LiteSVM does not substitute; the project's own standing decision says so |
-| **R-05** | **High** | Migration 0002 **not applied** to Supabase, so D2/D4 enforcement, append-only ledgers and partitioning do not exist in the deployed project | Reviewed; atomicity defect fixed | Apply after approval | TypeScript guards mirror the rules, but "the app checks it" is not an invariant |
-| **R-06** | **High** | **A transfer fee raised after lock creation could pay out less than `amount_received`.** `validate_redeemable` checks forbidden extensions but **not fee rates** | **NOT TESTED — and a possible gap in the logic, not only the tests** | Either re-check the fee rate at redemption and fail with a specific error, or document that fee-bearing mints carry this risk | Newly identified this phase; see `token-2022-validation.md` |
-| **R-07** | **High** | Post-lock hostile mint state is untested. `validate_redeemable` exists precisely because a mint can turn hostile after a lock | **NOT TESTED** | Construct a mint that acquires a forbidden extension post-creation, or document it as unreachable via the normal instruction set | Not reachable through standard Token-2022 instructions |
-| **R-08** | **High** | `ConfidentialTransferMint` rejection is unexecuted — 1 of 6 `NEVER_ALLOWED` extensions | **NOT TESTED** | Build the ElGamal/auditor initializer | Rejection is the same code path as the five proven cases — an argument, not evidence |
-| **R-09** | **High** | Concurrency proven only under LiteSVM's sequential executor; a real banking stage scheduling two transactions in one block is unproven | **PASSED (LiteSVM)** / **BLOCKED (validator)** | Same as R-04 | Solana's write-lock serialisation is assumed, not measured |
-| **R-10** | **High** | `chain_events` pre-creates only 4 monthly partitions; writes beyond that window fail on the parent | **Open** | Schedule `ensure_chain_events_partition`, or call it defensively in the indexer | Blocks production ingest ~4 months out |
-| **R-11** | **High** | No independent security audit | **Open** | Commission one | Mandatory before mainnet |
-| **R-12** | **High** | `create_token_lock` compute cost unmeasured. It performs a Core CPI plus two token CPIs and may exceed the CU budget on a real cluster | **NOT TESTED** | Measure on a validator | Blocked by R-04 |
+| **H-1** | **Nothing has executed in CI.** 12+ workflow corrections are unverified, including the new validator job | **OPEN** | needs push authorization |
+| **H-2** | `solana-test-validator` has never run: no loader deployment, no real CU metering, no real scheduler | **OPEN / BLOCKED** | OS error 1314 locally; CI job written but unrun |
+| **H-3** | No HTTP layer, so the auth flow is unproven over the wire | **OPEN** | `fastify` imported nowhere |
+| **H-4** | Production DB connection could `RESET ROLE` back to owner | **OPEN** | deployment requirement, unenforced |
+| **H-5** | 0002/0004/0005 unapplied to Supabase — no database-layer D2/D4, append-only, partitioning, RLS policies or sessions in the deployed project | **OPEN** | awaiting approval |
+| **H-6** | `chain_events` pre-creates only 4 monthly partitions | **OPEN** | needs a scheduler before production ingest |
+| **H-7** | No independent security audit | **OPEN** | mandatory before mainnet |
+| **H-8** | `create_token_lock` compute cost unmeasured (Core CPI + 2 token CPIs) | **OPEN / BLOCKED** | needs H-2 |
+| **H-9** | Concurrency proven only under LiteSVM's sequential executor | **MITIGATED** | 8 competition shapes pass; real scheduler needs H-2 |
+| **H-10** | No rate limiting; nonce issuance is an unauthenticated write | **OPEN** | needs an edge limit + per-wallet cap |
 
 ### Medium
 
-| ID | Risk |
-|---|---|
-| R-13 | One Supabase project serves dev and production; no branch or staging project |
-| R-14 | Secret-exposure safety is a consequence of nothing being built, not an implemented control. Needs a bundle grep in CI once a frontend build exists |
-| R-15 | `SET LOCAL` correctness depends on every request running in an explicit transaction; outside one it fails closed (no rows) rather than erroring |
-| R-16 | `TokenMetadata` and `ScaledUiAmount` allow-listed but unexecuted |
-| R-17 | 83 duplicate crates from `mpl-core`'s `anchor` feature pulling a second Anchor runtime. Dead-stripped; removable only via a deliberate artifact-hash change |
-| R-18 | 4 moderate npm advisories (esbuild dev server → drizzle-kit, devDependencies only). Below the `high` gate, not suppressed |
-| R-19 | bincode 1.3.3 unmaintained **and present in the artifact** (2 symbols). No defect; accepted on the merits with monitoring |
-| R-20 | `gc_nonces()` unscheduled; expired nonces accumulate |
-| R-21 | LP products (`LpCpmm`, `LpClmm`), rarity/VRF reveal and `finalize_nft` have no lifecycle or tests |
-| R-22 | 0002's D3 guard omits a `table_schema` filter; a same-named table in another schema would trip it |
-| R-23 | `phew-lock` has no `license` field |
+| ID | Risk | Status |
+|---|---|---|
+| M-1 | `DefaultAccountState` admissible by override; its authority can later set Frozen, and `validate_redeemable` does not check it (**T-1**) | **OPEN** |
+| M-2 | Approach-A policy excludes all fee-on-transfer tokens | **OPEN** (product decision) |
+| M-3 | One Supabase project serves dev and production; no branch | **OPEN** |
+| M-4 | Secret-exposure safety is a consequence of no frontend existing | **OPEN** |
+| M-5 | Account-level Token-2022 extensions never validated | **OPEN** |
+| M-6 | `withdraw_withheld_authority` unvalidated | **OPEN** |
+| M-7 | No audit-log writes in the auth path | **OPEN** |
+| M-8 | `gc_nonces()` / `gc_sessions()` unscheduled | **OPEN** |
+| M-9 | Observed one-off flake in the `concurrent` binary under full-suite parallelism; not diagnosed | **OPEN** |
+| M-10 | 83 duplicate crates from `mpl-core`'s `anchor` feature | **MITIGATED** (dead-stripped) |
+| M-11 | 4 moderate npm advisories (esbuild dev server → drizzle-kit, devDeps) | **MITIGATED** (not suppressed) |
+| M-12 | bincode 1.3.3 unmaintained and present in the artifact | **MITIGATED** (no defect; monitored) |
+| M-13 | LP products, rarity/VRF, `finalize_nft` have no lifecycle or tests | **OPEN** |
+| M-14 | base58 implemented in-repo, not an audited library | **MITIGATED** (property-tested) |
+| M-15 | Session TTL fixed, no sliding renewal, no re-auth for privileged actions | **OPEN** |
 
-## 6. Artifact integrity
+## 5. Defects found in my own work this phase
 
-| Check | Result |
-|---|---|
-| `target/deploy/phew_lock.so` sha256 | `f660f54c720448969af81bae529eace6ae438372486747360dde62def58a6b22` |
-| Baseline | **identical** |
-| `litesvm` in root `Cargo.lock` | **0** |
-| `litesvm` in `tests/integration/Cargo.lock` | 1 |
-| `tests/integration` own `[workspace]` | yes |
+Recorded because they are the argument for executing rather than inspecting:
 
-The hash held across this entire phase, which added `sha2` to the test crate,
-18 new tests, and a `sha2` bump in the **root** lockfile. The `sha2 0.11.2 →
-0.11.3` update was predicted not to affect the artifact (the SBF build uses
-0.10.9) and the hash confirmed it. No artifact change occurred, so the R26
-`--approve REASON=` flow was not needed — and would have been required if it
-had.
+1. **`withAuthenticatedTx` allowed mid-transaction identity promotion** — the
+   most serious, and mine.
+2. **`sha2 0.11.2` was yanked upstream** — caught only because `yanked = "deny"`
+   is stricter than the default. Bumped to 0.11.3; predicted no artifact change
+   (SBF uses 0.10.9) and the hash confirmed it.
+3. **Over-allocated Token-2022 mints** failed all ten tests at once.
+4. **`TransferHook` TLV sized 65 instead of 64.**
+5. **`TokenMetadata` discriminator wrong** — `initialize_account`, not
+   `initialize_account_data`.
+6. **`gen_random_bytes` is pgcrypto**, so 0004 failed on vanilla PG 17.
+7. **0005 could not apply** — `CREATE OR REPLACE` cannot change a return type.
+8. **0004 became non-idempotent after 0005** — found by re-applying every
+   migration in sequence rather than in isolation.
+9. **Blockhash differentiation does not work in LiteSVM** — six concurrency
+   tests died `BlockhashNotFound`.
+10. **Non-re-runnable fixtures**, three times.
+11. **An earlier validator CI job ended in `exit 1`**, which would have made CI
+    permanently red.
 
-Two dependency additions were attempted and **reverted** because they broke
-resolution: `spl-token-2022` and `solana-hash` both pull an incompatible
-`solana-account 4.7.0`. Encodings were hand-written against the vendored source
-instead, with TLV assertions to catch mistakes.
-
-## 7. Restrictions observed
+## 6. Restrictions observed
 
 | Restriction | Observed |
 |---|---|
-| No UI/UX redesign | yes |
-| No NFT artwork | yes |
-| No marketplace expansion | yes |
-| No unrelated features | yes |
+| New Phew Run 2.0 only | yes |
+| No legacy-project work | yes — one read-only cross-project dependency check (none found); zero writes, zero migrations |
+| No UI/UX or artwork | yes |
 | No mainnet deployment | yes |
-| No production database changes without approval | yes — 0002 and 0004 both unapplied |
-| No repository push without approval | yes — committed locally only |
-| No work on the old project | yes — read-only dependency check only (§9 of the review), zero writes, zero migrations |
+| No production DB migrations without approval | yes — 0002, 0004, 0005 all unapplied |
+| No push without authorization | yes — 5 commits local |
+| No weakening checks to make CI green | yes — `yanked = "deny"` kept and it caught a real issue; the validator job reports its gap rather than faking coverage |
+| No hiding advisories or unsupported Token-2022 behaviour | yes — 3 advisories dispositioned by ID, every untested extension listed |
+| No claim of full security | yes |
 
-## 8. Recommended next steps, in order
+## 7. Recommended order
 
-1. **Authorize a push** so CI can run. Eight workflow corrections are unverified,
-   and CI is also the cheapest route to validator evidence (R-03, R-04).
-2. **Implement ed25519 signed-message verification** (R-02). Nothing else in the
-   authentication path means anything until it exists.
-3. **Decide R-06** — whether `validate_redeemable` should check fee *rates*.
-   This is a protocol question, not a test gap, and it is the one new potential
-   logic defect found this phase.
-4. **Approve 0002 and 0004** for Supabase, or say explicitly that the deployed
-   project stays without database-layer enforcement.
-5. Add a `solana-test-validator` job to Linux CI (R-04, R-09, R-12).
-6. Commission the independent audit (R-11).
+1. **Authorize a push.** 12+ workflow corrections and the validator job are
+   unverified, and CI is the only available route to validator evidence
+   (H-1, H-2).
+2. **Decide the Approach-A/B fee policy** (M-2). Exact code is written.
+3. **Settle the production connection role** (H-4). It is a one-line
+   deployment fact that the whole authorization model rests on.
+4. **Approve 0002, 0004, 0005** for Supabase, or state explicitly that the
+   deployed project stays without database-layer enforcement.
+5. Build the HTTP layer against `phew_api` only (H-3), with rate limiting
+   (H-10) and audit-log writes (M-7).
+6. Write the RPC scenario harness so the validator job covers lifecycle and
+   adversarial cases (H-2, H-8).
+7. Commission the independent audit (H-7).
 
-## 9. Status label index
+## 8. Reproducing
 
-| Label | Meaning | Used for |
-|---|---|---|
-| IMPLEMENTED | code exists | 0004 migration, authz model, suite-accounting guard |
-| COMPILED | compilation succeeded | all 6 integration binaries, 0 warnings |
-| EXECUTED | test actually ran | 232 test executions |
-| PASSED | ran and passed | 172 unique tests, 0 failures |
-| FAILED | ran and failed | Token-2022 "every extension" coverage (3 of 11 missing) |
-| BLOCKED | exact blocker documented | validator (OS error 1314), CI (needs push authorization) |
-| NOT TESTED | no execution evidence | ConfidentialTransferMint, post-lock hostile state, fee-raise-after-lock, LP products, finalize_nft, CU limits |
+```bash
+# backend (111 unit, no DB)
+cd backend && npm run guard && npm run typecheck && npm test
+
+# database + auth (needs PostgreSQL; CI provides postgres:16)
+export DATABASE_URL=postgres://user@host:port/db
+npx drizzle-kit migrate
+for f in 0002_hardening 0003_rls_denyall 0004_api_role_authz 0005_auth_sessions; do
+  psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f "drizzle/$f.sql"
+done
+npm run test:db                                      # 18/18
+npm run test:auth                                    # 29/29
+psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/tests/0004_authz_test.sql  # 14 PASS
+
+# protocol runtime (56 across 7 binaries)
+cargo build-sbf
+for p in CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d:mpl_core \
+         TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA:spl_token \
+         TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb:spl_token_2022 \
+         ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL:spl_ata; do
+  solana program dump -u m "${p%%:*}" ".tmp/${p##*:}.so"
+done
+cd tests/integration && cargo test
+
+# gates
+cargo deny check advisories bans
+bash scripts/check-crypto-backend.sh
+bash scripts/check-sbf.sh
+bash scripts/check-artifact.sh      # must match 74cc7c6552511f49…
+```

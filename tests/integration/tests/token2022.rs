@@ -309,3 +309,76 @@ fn t22_plain_mint_with_no_extensions_is_supported() {
     assert_eq!(o.vault_delta, 70_000);
     o.redeem_result.as_ref().unwrap().as_ref().expect("must be redeemable");
 }
+
+#[test]
+fn t22_confidential_transfer_mint_is_refused() {
+    // NEVER_ALLOWED: with confidential balances the vault's holdings are not
+    // publicly verifiable, so the protocol cannot prove what it custodies —
+    // and `amount_received` becomes unauditable.
+    must_be_refused_both_ways(
+        "ConfidentialTransferMint",
+        || vec![T22Ext::ConfidentialTransferMint],
+        ext::CONFIDENTIAL_TRANSFER_MINT, 60_000);
+}
+
+#[test]
+fn t22_scaled_ui_amount_is_supported() {
+    // ALLOWED: a display multiplier only. The raw token amount the vault holds
+    // and pays out is unaffected, so par accounting is untouched.
+    let mut e = t22_env();
+    let o = exercise(&mut e, "ScaledUiAmount multiplier=1.0 (allowed)",
+                     &[T22Ext::ScaledUiAmount { multiplier: 1.0 }],
+                     &[ext::SCALED_UI_AMOUNT], 45_000, false);
+    o.report();
+    o.lock_result.as_ref().expect("ScaledUiAmount is allow-listed");
+    assert_eq!(o.amount_received, Some(45_000), "raw amount unaffected by a UI multiplier");
+    assert_eq!(o.vault_delta, 45_000);
+    o.redeem_result.as_ref().unwrap().as_ref().expect("must be redeemable");
+}
+
+#[test]
+fn t22_token_metadata_is_supported() {
+    // ALLOWED and purely decorative: name/symbol/uri cannot affect the raw
+    // token amount the vault holds or pays out. Built through the real SPL
+    // token-metadata interface, after InitializeMint2, with the mint pointing
+    // at itself via MetadataPointer — so both extensions are genuinely present.
+    let mut e = t22_env();
+    let auth = e.authority.insecure_clone();
+    let mint = match try_create_t22_mint_with_metadata(
+        &mut e.svm, &auth, 6, "PhewTest", "PT", "https://phew.run/m.json") {
+        Ok(m) => m,
+        Err(err) => panic!("Token-2022 refused to create the metadata mint: {err}"),
+    };
+
+    let tlv = mint_extensions(&e.svm, &mint.pubkey());
+    println!("  mint TLV: {:?} {}", tlv,
+             tlv.iter().map(|d| ext::name(*d)).collect::<Vec<_>>().join(","));
+    assert!(tlv.contains(&ext::METADATA_POINTER), "MetadataPointer must be present");
+    assert!(tlv.contains(&ext::TOKEN_METADATA),
+            "TokenMetadata must genuinely be present, got {tlv:?}");
+
+    let dep_ata = create_ata_t22(&mut e.svm, &auth, &e.depositor.pubkey(), &mint.pubkey());
+    mint_to_t22(&mut e.svm, &auth, &mint.pubkey(), &dep_ata, &auth, 200_000);
+
+    let asset = Keypair::new();
+    let (position, _) = position_pda(&asset.pubkey());
+    let vault = ata(&position, &mint.pubkey(), &e.t22);
+    let ix = create_token_lock_ix(
+        &asset.pubkey(), &e.collection.pubkey(), &e.depositor.pubkey(),
+        &mint.pubkey(), &dep_ata, &e.treasury, &e.t22, None, 50_000, 0);
+    let dep = e.depositor.insecure_clone();
+    send(&mut e.svm, &[ix], &dep, &[&asset])
+        .expect("TokenMetadata + MetadataPointer are both allow-listed");
+
+    let p = read_position(&e.svm, &position);
+    assert_eq!(p.amount_received, 50_000, "metadata cannot affect par");
+    assert_eq!(token_amount(&e.svm, &vault), 50_000);
+
+    let before = token_amount(&e.svm, &dep_ata);
+    let ix = redeem_ix(&position, &asset.pubkey(), &e.depositor.pubkey(),
+                       &mint.pubkey(), &vault, &dep_ata, &e.t22, 0);
+    let dep = e.depositor.insecure_clone();
+    send(&mut e.svm, &[ix], &dep, &[]).expect("must be redeemable");
+    assert_eq!(token_amount(&e.svm, &dep_ata), before + 50_000, "full par delivered");
+    println!("  TokenMetadata: locked and redeemed 50_000 with no shortfall");
+}

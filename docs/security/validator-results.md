@@ -109,6 +109,48 @@ The project's own standing decision records that LiteSVM "may be used for fast
 supplementary tests, but it must not replace the required
 solana-test-validator integration tests". That still holds, and is unmet.
 
+## 2a. A real validator job now exists in the workflow — UNRUN
+
+`verify.yml` gained a `validator` job (13 steps) on 2026-11-30. It is written,
+parses, and has **never executed**, because running it needs push
+authorization.
+
+What it genuinely covers — these are real validator items, not LiteSVM ones:
+
+| Step | Covers |
+|---|---|
+| `record versions and binary hashes` | solana, solana-test-validator, rustc, cargo-build-sbf versions; sha256 of every loaded binary — all uploaded as artifacts |
+| `hash the deployable artifact and check it against the baseline` | runs `scripts/check-artifact.sh` on the runner, so the artifact gate is enforced in CI too |
+| `dump real mainnet programs` | mpl-core, SPL Token, Token-2022, ATA, each hashed |
+| `start solana-test-validator` | **a real cluster**, with mpl-core, Token-2022 and `phew_lock` loaded via `--bpf-program`. Waits up to 60 s for `solana cluster-version`; the job FAILS if the validator does not come up — it does not fall back to LiteSVM |
+| `confirm the programs are deployed and executable` | `solana program show` for all three |
+| `assert the deployed program ... matches the artifact` | `solana program dump` from the cluster, trimmed to the built length, **byte-compared** against `target/deploy/phew_lock.so` |
+| `record the missing validator scenario coverage` | writes the gap to `artifacts/scenario-gap.txt` and emits a `::warning::` |
+| `stop the validator and keep the logs` | `if: always()`, uploads `artifacts/` |
+
+**Deliberate decision about the missing harness.** The lifecycle, redemption,
+replay and adversarial scenarios cannot run here: the LiteSVM suites target
+LiteSVM directly and driving them over RPC needs a client harness that does
+not exist. An earlier draft of this job ended with `exit 1` to force the gap
+to be visible. That was changed, because a permanently red job teaches people
+to ignore CI, which is worse than an accurate one. The job now passes on what
+it actually verifies and records the gap as a tracked artifact plus a warning.
+That is not a weakened check — the check that exists is enforced; the check
+that does not exist is not pretended into being.
+
+| Validator requirement | Status after this job |
+|---|---|
+| Program deployment through the real BPF loader | **IMPLEMENTED, UNRUN** |
+| Deployed bytes identical to the built artifact | **IMPLEMENTED, UNRUN** |
+| Load the exact tested binaries and dependencies | **IMPLEMENTED, UNRUN** |
+| Preserve logs, exit codes, versions, hashes, artifacts | **IMPLEMENTED, UNRUN** |
+| Full Token Lock lifecycle on a cluster | **BLOCKED** — no RPC harness |
+| Redemption / transfer / replay / adversarial on a cluster | **BLOCKED** — no RPC harness |
+| Token-2022 extension tests on a cluster | **BLOCKED** — no RPC harness |
+| Transaction atomicity on a cluster | **BLOCKED** — no RPC harness |
+| Real compute-unit metering measured | **BLOCKED** — needs the harness to submit a lock |
+| Test the latest three commits | **BLOCKED** — nothing pushed |
+
 ## 3. Linux CI — NOT TESTED
 
 **Nothing in this engagement has executed in CI.** Every result in every
@@ -127,6 +169,9 @@ themselves unverified:
 | `cargo install cargo-deny --locked --version 0.22.2` | Unpinned install made the job non-reproducible | **Not in CI** |
 | `scripts/check-crypto-backend.sh` added to the audit job | Keeps the RUSTSEC-2026-0620 exception from outliving its justification | Verified both directions locally; **not in CI** |
 | Dumping SPL Token / Token-2022 / ATA alongside mpl-core | The new suites need them | **Not in CI** |
+| Suite guard raised to 7 binaries and >=56 tests | `transferfee.rs` and `token2022.rs` added | Logic verified locally; **not in CI** |
+| `0005_auth_sessions.sql` + `npm run test:auth` (>=29) added to the database job | R-02 needs backend-to-database evidence | Locally on PG 16.10 and 17.6; **not in CI** |
+| New `validator` job (13 steps) | Real cluster evidence | **Never run** |
 
 **Pushing requires explicit authorization, which has not been given.** The
 local branch is 1 commit ahead of `origin/main` as of this document.

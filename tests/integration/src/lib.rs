@@ -604,6 +604,7 @@ pub mod ext {
     pub const PERMANENT_DELEGATE: u16 = 12;
     pub const TRANSFER_HOOK: u16 = 14;
     pub const METADATA_POINTER: u16 = 18;
+    pub const TOKEN_METADATA: u16 = 19;
     pub const SCALED_UI_AMOUNT: u16 = 25;
     pub const PAUSABLE: u16 = 26;
 
@@ -613,7 +614,8 @@ pub mod ext {
             4 => "ConfidentialTransferMint", 6 => "DefaultAccountState",
             9 => "NonTransferable", 10 => "InterestBearingConfig",
             12 => "PermanentDelegate", 14 => "TransferHook",
-            18 => "MetadataPointer", 25 => "ScaledUiAmount", 26 => "Pausable",
+            18 => "MetadataPointer", 19 => "TokenMetadata",
+            25 => "ScaledUiAmount", 26 => "Pausable",
             _ => "<other>",
         }
     }
@@ -642,6 +644,12 @@ pub enum T22Ext {
     InterestBearing { rate_bps: i16 },
     MetadataPointer { metadata: Address },
     Pausable { authority: Address },
+    /// NEVER_ALLOWED: the vault balance becomes unverifiable.
+    /// Payload: authority(32) + auto_approve(1) + auditor_elgamal(32) = 65.
+    ConfidentialTransferMint,
+    /// ALLOWED: a display multiplier only.
+    /// Payload: authority(32) + multiplier(8) + effective_ts(8) + new_mult(8) = 56.
+    ScaledUiAmount { multiplier: f64 },
 }
 
 impl T22Ext {
@@ -671,6 +679,8 @@ impl T22Ext {
             T22Ext::MetadataPointer { .. } => 64,
             // authority 32 + paused PodBool 1
             T22Ext::Pausable { .. } => 33,
+            T22Ext::ConfidentialTransferMint => 65,
+            T22Ext::ScaledUiAmount { .. } => 56,
         }
     }
 
@@ -725,6 +735,19 @@ impl T22Ext {
             T22Ext::Pausable { authority: a } => {
                 let mut d = vec![44u8, 0];
                 d.extend_from_slice(a.as_ref());
+                d
+            }
+            T22Ext::ConfidentialTransferMint => {
+                let mut d = vec![27u8, 0];
+                d.extend_from_slice(authority.as_ref()); // OptionalNonZeroPubkey
+                d.push(1u8);                             // auto_approve_new_accounts
+                d.extend_from_slice(&[0u8; 32]);         // auditor elgamal: none
+                d
+            }
+            T22Ext::ScaledUiAmount { multiplier } => {
+                let mut d = vec![43u8, 0];
+                d.extend_from_slice(authority.as_ref());
+                d.extend_from_slice(&multiplier.to_le_bytes()); // PodF64
                 d
             }
         }
@@ -969,4 +992,80 @@ pub fn read_fee_config(svm: &LiteSVM, mint: &Address) -> Option<FeeConfig> {
         i += 4 + l;
     }
     None
+}
+
+/// Create a Token-2022 mint carrying real TokenMetadata.
+///
+/// TokenMetadata is variable-length and lives behind the SPL token-metadata
+/// interface, so it cannot go through `try_create_t22_mint`: it must be written
+/// AFTER InitializeMint2, and the mint must point at itself via MetadataPointer.
+/// Token-2022 grows the account itself, which is why extra lamports are sent
+/// first — a realloc the account cannot pay rent for fails.
+///
+/// Instruction discriminator is the first 8 bytes of
+/// sha256("spl_token_metadata_interface:initialize_account_data").
+pub fn try_create_t22_mint_with_metadata(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    decimals: u8,
+    name: &str,
+    symbol: &str,
+    uri: &str,
+) -> Result<Keypair, String> {
+    let mint = Keypair::new();
+    let t22 = addr(TOKEN22_ID);
+
+    // MetadataPointer only at InitializeMint2 time: 166 + 4 + 64.
+    let space: u64 = 166 + 4 + 64;
+    let mut create = vec![0u8, 0, 0, 0];
+    create.extend_from_slice(&80_000_000u64.to_le_bytes()); // generous: funds the later realloc
+    create.extend_from_slice(&space.to_le_bytes());
+    create.extend_from_slice(t22.as_ref());
+
+    // MetadataPointer with metadata_address = the mint itself.
+    let mut mp = vec![39u8, 0];
+    mp.extend_from_slice(payer.pubkey().as_ref());
+    mp.extend_from_slice(mint.pubkey().as_ref());
+
+    let mut init = vec![20u8, decimals];
+    init.extend_from_slice(payer.pubkey().as_ref());
+    init.push(0);
+
+    send(svm, &[
+        Instruction {
+            program_id: addr(SYSTEM_ID),
+            accounts: vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new(mint.pubkey(), true),
+            ],
+            data: create,
+        },
+        Instruction { program_id: t22, accounts: vec![AccountMeta::new(mint.pubkey(), false)], data: mp },
+        Instruction { program_id: t22, accounts: vec![AccountMeta::new(mint.pubkey(), false)], data: init },
+    ], payer, &[&mint])?;
+
+    // Now the metadata itself.
+    let mut md = hex_to_bytes("d2e11ea258b84d8d");
+    put_str(&mut md, name);
+    put_str(&mut md, symbol);
+    put_str(&mut md, uri);
+
+    send(svm, &[Instruction {
+        program_id: t22,
+        accounts: vec![
+            AccountMeta::new(mint.pubkey(), false),            // metadata == mint
+            AccountMeta::new_readonly(payer.pubkey(), false),  // update authority
+            AccountMeta::new_readonly(mint.pubkey(), false),   // mint
+            AccountMeta::new_readonly(payer.pubkey(), true),   // mint authority (signer)
+        ],
+        data: md,
+    }], payer, &[])?;
+
+    Ok(mint)
+}
+
+fn hex_to_bytes(h: &str) -> Vec<u8> {
+    (0..h.len()).step_by(2)
+        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
+        .collect()
 }

@@ -140,78 +140,19 @@ CREATE POLICY l_delete_self ON public.listings
   FOR DELETE TO phew_api USING (seller = public.current_wallet());
 
 --------------------------------------------------------------------------------
--- 4. nonce issue + atomic single-use claim
+-- 4. nonce functions live in 0005, not here
 --------------------------------------------------------------------------------
--- `auth_nonces` already has `expires_at NOT NULL` and a nullable `used_at`, so
--- the schema supports expiry and single-use — but nothing ENFORCES it. Replay
--- protection that lives in application sequencing is replay protection that a
--- concurrent request can defeat.
+-- They were originally defined in this migration, returning scalars. 0005
+-- replaces them with versions that also return the domain/action/timestamps the
+-- signed message is bound to, which required a different RETURN type.
 --
--- claim_nonce() does it in one statement: the UPDATE's WHERE clause is the
--- check, so two concurrent claims cannot both match. The row-level lock makes
--- the loser see used_at already set and match zero rows.
+-- CREATE OR REPLACE cannot change a function's return type, so keeping copies
+-- here made 0004 non-idempotent once 0005 had run: re-applying 0004 failed with
+-- "cannot change return type of existing function" (exit 3). Caught by
+-- re-applying every migration in sequence rather than each one in isolation.
 --
--- SECURITY DEFINER because phew_api is deliberately granted nothing on
--- auth_nonces: the only way to touch that table is through these two
--- functions, whose signatures are the entire attack surface.
-
-CREATE OR REPLACE FUNCTION public.issue_nonce(p_wallet text, p_ttl interval DEFAULT interval '5 minutes')
-RETURNS text
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE
-  -- Two gen_random_uuid() values, not gen_random_bytes(): the latter is
-  -- pgcrypto, which Supabase enables but a vanilla PostgreSQL does not, so
-  -- the migration failed outright on a clean PG 17. gen_random_uuid() has been
-  -- in core since PG 13 and draws from a CSPRNG; two of them give 256 bits.
-  v_nonce text := replace(gen_random_uuid()::text, '-', '')
-               || replace(gen_random_uuid()::text, '-', '');
-BEGIN
-  IF p_wallet IS NULL OR p_wallet !~ '^[1-9A-HJ-NP-Za-km-z]{32,44}$' THEN
-    RAISE EXCEPTION 'issue_nonce: wallet is not a base58 address';
-  END IF;
-  IF p_ttl > interval '15 minutes' THEN
-    RAISE EXCEPTION 'issue_nonce: ttl above the 15 minute ceiling';
-  END IF;
-  INSERT INTO auth_nonces (nonce, wallet, expires_at)
-  VALUES (v_nonce, p_wallet, now() + p_ttl);
-  RETURN v_nonce;
-END
-$$;
-
--- Returns the wallet the nonce was issued to, or NULL if it is unknown,
--- expired, or already used. NULL means "do not authenticate".
-CREATE OR REPLACE FUNCTION public.claim_nonce(p_nonce text)
-RETURNS text
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE
-  v_wallet text;
-BEGIN
-  UPDATE auth_nonces
-     SET used_at = now()
-   WHERE nonce = p_nonce
-     AND used_at IS NULL          -- single use
-     AND expires_at > now()       -- not expired
-  RETURNING wallet INTO v_wallet;
-  RETURN v_wallet;                -- NULL when nothing matched
-END
-$$;
-
-REVOKE ALL ON FUNCTION public.issue_nonce(text, interval) FROM PUBLIC;
-REVOKE ALL ON FUNCTION public.claim_nonce(text)           FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.issue_nonce(text, interval) TO phew_api;
-GRANT EXECUTE ON FUNCTION public.claim_nonce(text)           TO phew_api;
-
--- Expired nonces are not evidence of anything; drop them on a schedule.
-CREATE OR REPLACE FUNCTION public.gc_nonces() RETURNS integer
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE n integer;
-BEGIN
-  DELETE FROM auth_nonces WHERE expires_at < now() - interval '1 day';
-  GET DIAGNOSTICS n = ROW_COUNT;
-  RETURN n;
-END
-$$;
-REVOKE ALL ON FUNCTION public.gc_nonces() FROM PUBLIC;
+-- 0004 and 0005 are therefore a PAIR, applied in order. 0004 owns the role,
+-- grants and policies; 0005 owns nonces and sessions.
 
 --------------------------------------------------------------------------------
 -- 5. verification

@@ -96,7 +96,22 @@ The append-only triggers are the only control in this review that `service_role`
 cannot bypass. That makes them disproportionately valuable and they should not
 be removed for convenience.
 
-## 5. Backend trust boundary — NOT IMPLEMENTED
+## 5. Backend trust boundary — IMPLEMENTED at the service layer (updated 2026-11-30)
+
+Superseded by `backend-authorization-design.md`. Summary:
+
+| Requirement | Status | Evidence |
+|---|---|---|
+| Backend cannot trust browser-supplied user IDs or wallet addresses | **MITIGATED** | identity comes from the `auth_nonces` / `auth_sessions` rows the server wrote; a client-supplied wallet is rejected on mismatch before any crypto runs (e2e `wallet_mismatch`) |
+| All privileged operations have explicit authn/authz | **MITIGATED at the service layer** | `withAuthenticatedTx` has no unauthenticated path; RLS applies under `NOBYPASSRLS`. **No HTTP endpoints exist**, so this is unproven over the wire |
+| Wallet ownership independently verified | **MITIGATED** | real Ed25519 via `node:crypto`; 17 unit + 29 e2e tests |
+| Nonces expire and cannot be replayed | **VERIFIED at the database layer** | atomic single `UPDATE`; **8 concurrent replays → exactly 1 wins** |
+| Identity cannot change between auth and the protected operation | **VERIFIED** | `app.wallet` write-once via `begin_session`; `set_config` revoked from `phew_api`; session wallet immutable by trigger |
+
+The original text of this section follows, retained because its central point
+still holds: there is no HTTP layer, so nothing here is proven over the wire.
+
+### Original assessment (still accurate about the HTTP gap)
 
 | Requirement | Status |
 |---|---|
@@ -152,6 +167,8 @@ staging project and no branch. Recorded as a finding (N-3).
 | **N-1** | **Critical** | Once a backend connects as `service_role`, RLS is bypassed and all authorization is application code with no database backstop | `service_role` has `BYPASSRLS`; 0003 comment states this is the intended connection | **Mitigation designed and tested, NOT applied** | Apply 0004; connect request handlers as `phew_api` | 0004 unapplied on Supabase; no backend exists to use it |
 | **N-2** | **High** | Wallet ownership is never verified; `app.wallet` has no trustworthy source yet | No ed25519 verification in `backend/src` | **NOT IMPLEMENTED** | Implement SIWS-style signed-message verification binding domain, nonce, issued-at, expiry | The entire authorization model depends on this step |
 | **N-3** | Medium | One Supabase project serves dev and production; no branch or staging project | `list_branches` → `[]` | **Open** | Create a preview branch or a second project for development; keep the production service-role key out of dev | Local PG covers CI, so exposure today is limited |
+| **N-8** | **High** | The production database connection must authenticate as a role that cannot `RESET ROLE` back to a higher one. Tests connect as owner and `SET LOCAL ROLE phew_api`, so a compromised handler could escape. Needs a dedicated `LOGIN` role whose only membership is `phew_api`. **Unenforced** | deployment requirement | **OPEN** | create the role; forbid owner credentials in the API pool | the whole authorization model rests on this |
+| **N-9** | Medium | `auth_nonces` issuance is an unauthenticated write with no rate limit | by design (the challenge precedes identity) | **OPEN** | edge rate limit + per-wallet cap; schedule `gc_nonces()` | unbounded growth and a cheap spam vector |
 | **N-4** | Medium | Secret-exposure safety is currently a consequence of nothing being built, not an implemented control | No Supabase client exists | **Open** | Add a CI check that greps built frontend bundles for `sb_secret_`/service-role JWTs once a build exists | No frontend build pipeline yet |
 | **N-5** | Medium | `grid_items`, `trades`, `collections` are granted unfiltered SELECT to `phew_api` as public marketplace data | 0004 policies | **Accepted by design** | The indexer must never project private fields into them | Not enforced by anything but review |
 | **N-6** | Low | `gc_nonces()` exists but nothing schedules it | 0004 | **Open** | Schedule it; expired nonces otherwise accumulate | Harmless but unbounded growth |

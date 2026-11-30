@@ -1,159 +1,255 @@
-# Token-2022 validation — executed evidence per extension
+# Token-2022 validation and transfer-fee integrity (R-06)
 
 Date: 2026-11-30
-Command: `cd tests/integration && cargo test --test token2022 -- --nocapture`
-**Result: 10 tests, 10 passed, 0 failed, exit 0.**
+Commands:
+`cargo test --test token2022 -- --nocapture` → **13 tests, 13 passed, exit 0**
+`cargo test --test transferfee -- --nocapture` → **7 tests, 7 passed, exit 0**
 
-Nothing here is concluded from source inspection. Every case creates a
-**genuine Token-2022 mint** through the real mainnet Token-2022 program,
-asserts by TLV parsing that the extension is actually present on the mint, and
-only then exercises `phew_lock`.
+Every mint is created through the **real mainnet Token-2022 program**, and
+every test asserts by TLV parsing that the extension is genuinely present
+before exercising `phew_lock`. Nothing here is concluded from source
+inspection.
 
-## Method, and why the TLV assertion matters
+---
 
-A test that *intends* to create a `TransferHook` mint but mis-encodes the
-initializer would produce a plain mint, our program would accept it, and the
-test would "pass" while proving nothing. So each test parses the mint's TLV
-region (base 82 → padding to 165 → `account_type` at 165 → entries of
-`type u16, len u16, data`) and asserts the expected discriminant is present
-**before** calling `create_token_lock`.
+# Part 1 — R-06: transfer-fee integrity
 
-This caught two real encoding errors of mine:
+**Status: MITIGATED → VERIFIED for the implemented policy.** The invariant
+*Phew Run must never promise a redeemable amount its actual redemption path
+cannot safely deliver* now holds for every accepted mint, proven by execution.
 
-1. **Over-allocated mint accounts.** The first version allocated a generous 700
-   bytes. Token-2022's `InitializeMint2` requires the account length to match
-   the declared extensions *exactly*, so all ten tests failed with
-   `InvalidAccountData` — including the zero-extension control. Correct length
-   is 82 for a bare mint, and `166 + Σ(4 + tlv_len)` with extensions.
-2. **`TransferHook` sized at 65 instead of 64.** I had included a
-   `transferring: PodBool` field that actually belongs to the
-   *`TransferHookAccount`* extension, not the mint extension. Determined
-   empirically: Token-2022 accepts exactly 234 bytes (166 + 4 + 64).
+## 1.1 Severity: CRITICAL (was filed as High)
 
-Instruction encodings were read from spl-token-2022 7.0.0 source, not guessed.
-`TokenInstruction` discriminants are the enum's declaration order, which is
-corroborated by `InitializeMint2 = 20` and `InitializePermanentDelegate = 35`
-both working before this suite existed.
+Two defects, both **executed against the pre-fix program**, not hypothesised.
 
-## Results
+### Defect 1 — outbound-fee shortfall on ANY fee-bearing mint
 
-`6012` = `UnsupportedMintExtension`. "override" = the admin `MintAllow` PDA
-created by `allow_mint`.
-
-| Extension | Policy | Mint TLV verified | Requested | Vault Δ | `amount_received` | Position | NFT owner | Lock | Redeem | Rollback | Status |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| *(none — control)* | allowed | `[]` | 70,000 | **+70,000** | **70,000** | ACTIVE | depositor | ok | ok | n/a | **PASSED** |
-| **TransferFeeConfig** 500bps | allowed | `[1]` | 100,000 | **+95,000** | **95,000** | ACTIVE | depositor | ok | ok | n/a | **PASSED** |
-| InterestBearingConfig | allowed | `[10]` | 50,000 | +50,000 | 50,000 | ACTIVE | depositor | ok | ok | n/a | **PASSED** |
-| MetadataPointer | allowed | `[18]` | 40,000 | +40,000 | 40,000 | ACTIVE | depositor | ok | ok | n/a | **PASSED** |
-| **TransferHook** | never | `[14]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| TransferHook **+ override** | never | `[14]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| **PermanentDelegate** | never | `[12]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| PermanentDelegate **+ override** | never | `[12]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| **NonTransferable** | never | `[9]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| NonTransferable **+ override** | never | `[9]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| **MintCloseAuthority** | never | `[3]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| MintCloseAuthority **+ override** | never | `[3]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| **Pausable** | never | `[26]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| Pausable **+ override** | never | `[26]` | 60,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| DefaultAccountState | not listed | `[6]` | 30,000 | **0** | — | none | none | **6012** | — | **yes** | **PASSED** |
-| DefaultAccountState **+ override** | not listed | `[6]` | 30,000 | +30,000 | 30,000 | ACTIVE | depositor | ok | ok | n/a | **PASSED** |
-
-## The two findings that matter most
-
-### TransferFeeConfig — par is what arrived
-
-Flagged for particular attention, and it is the single most financially
-important case in this file.
+No attacker, no authority action, an honest static 5% mint:
 
 ```
-mint config (TLV)   : [1] TransferFeeConfig
-requested amount    : 100000
-vault balance change: 95000
-amount_received     : Some(95000)
-redeem result       : Some(Ok(()))
+depositor sent             100000
+vault holds / promised      95000
+claimant actually received  90250
+SHORTFALL                    4750
 ```
 
-A 5% fee is withheld by the Token-2022 program, so the vault receives 95,000
-of the 100,000 the depositor was debited. `amount_received` records **95,000**.
+**Root cause.** `amount_received` is recorded as the vault balance *after* the
+inbound transfer — correct as far as it goes. But redemption transfers exactly
+that amount back out, and the **outbound** transfer is taxed too. Par was
+measured on one leg of a two-leg journey.
 
-Both alternatives would be financial errors:
+**Exploit scenario.** None needed. Every user of every fee-bearing mint is
+shortchanged by the outbound fee, silently, on the happy path.
 
-- recording **100,000** and paying it out would withdraw more than the vault
-  holds — insolvency on the first redemption;
-- recording 100,000 and paying 95,000 would shortchange the holder against
-  the stated terms.
+### Defect 2 — total confiscation with a mutable fee authority
 
-The implementation reads the vault balance *after* the transfer
-(`vault.reload()` then `checked_sub`) rather than trusting the requested
-amount. That logic is now **EXECUTED** on a real transfer-fee mint, and the
-position redeemed successfully for exactly 95,000. This closes the risk
-previously recorded as R-09.
+```
+position promised           99000
+redeem result               Ok(())     <- it SUCCEEDS
+vault after                     0
+claimant received               0
+SHORTFALL                   99000 (100%)
+```
 
-### TransferHook — refused, including by an admin
+**Root cause.** `transfer_fee_config_authority` may call `SetTransferFee` with
+`MAX_FEE_BASIS_POINTS` (10_000 = 100%) and an unbounded `maximum_fee`. From
+the spl-token-2022 processor:
 
-The most dangerous extension for a custody protocol: arbitrary program code
-runs on every transfer, so a hostile hook can make **redemption** fail
-permanently and strand principal. A swap can tolerate that; a vault cannot.
+```rust
+// set two epochs ahead to avoid rug pulls at the end of an epoch
+let newer_fee_start_epoch = epoch.saturating_add(2);
+```
 
-Refused with `6012` both plainly and with `allow_mint` executed and the
-`mint_allow` PDA passed. Vault delta 0, no position, no NFT, atomic rollback.
+So a change activates at `current_epoch + 2`. Any lock longer than two epochs
+is re-priceable. `calculate_fee` is
+`min(ceil(amount × bps / 10_000), maximum_fee)`, so 10_000 bps with a large
+`maximum_fee` takes everything.
 
-The same holds for all five other `NEVER_ALLOWED` extensions. The documented
-intent — *"an admin must not be able to approve a mint that could trap user
-funds"* — is now verified by execution for every one of them, not just the
-single case tested previously.
+**Exploit scenario.** A token team lists a fee mint with a modest fee, users
+lock principal for 30 days, the team raises the fee to 100%, and at redemption
+the vault drains to the withheld-fee pool — which
+`withdraw_withheld_authority` can harvest. **The redemption succeeds**: the
+position is marked REDEEMED, the NFT is consumed, and the user receives
+nothing. There is no error for them to retry.
 
-### DefaultAccountState — the override's actual semantics
+## 1.2 Implemented mitigation
 
-`DefaultAccountState` is in neither list. It demonstrates that the override is
-a *review* mechanism, not a bypass: refused by default (`6012`), admitted
-after `allow_mint`. That is a materially different rule from `NEVER_ALLOWED`,
-where the override changes nothing, and both branches are now executed.
+`validate_transfer_fee()` in `programs/phew-lock/src/token22.rs`, called from
+**both** `validate_mint` and `validate_redeemable`, and deliberately **not**
+gated on `override_present` — an admin must not be able to admit a mint that
+can confiscate principal, exactly as with `NEVER_ALLOWED`.
 
-## Coverage against the brief's list
+A `TransferFeeConfig` mint is accepted only when:
 
-| Required | Status |
-|---|---|
-| TransferFeeConfig | **PASSED** — allowed, fee accounted correctly |
-| TransferHook | **PASSED** — refused, incl. override |
-| PermanentDelegate | **PASSED** — refused, incl. override |
-| DefaultAccountState | **PASSED** — refused by default, admitted by review |
-| NonTransferable | **PASSED** — refused, incl. override |
-| ConfidentialTransfer | **NOT TESTED** — see below |
-| MintCloseAuthority | **PASSED** — refused, incl. override |
-| Pausable | **PASSED** — refused, incl. override |
-| InterestBearingConfig | **PASSED** — allowed |
-| MetadataPointer | **PASSED** — allowed |
-| Bare Token-2022 mint (control) | **PASSED** — allowed |
-| TokenMetadata | **NOT TESTED** — see below |
-| ScaledUiAmount | **NOT TESTED** — see below |
+1. `transfer_fee_config_authority` is **None** — `SetTransferFee` then fails
+   with `NoAuthorityExists`, so the configuration is immutable forever; **and**
+2. **both** `older_transfer_fee` and `newer_transfer_fee` are **0 bps** — both,
+   because a change scheduled before the authority was dropped would still
+   activate at its epoch.
 
-## Remaining limitations — stated, not glossed
+New errors: **6020 `MutableTransferFee`**, **6021 `NonZeroTransferFee`**.
 
-| Gap | Severity | Why it is not covered |
+## 1.3 The three approaches, as requested
+
+| | **A. Reject all mutable-fee tokens (IMPLEMENTED)** | **B. Allow fee tokens, record par net of the fee** | **C. Require a protocol-enforced maximum** |
+|---|---|---|---|
+| Authority privileges | Must be `None`. No key can re-price | May exist; bounded | Must be `None` or bounded |
+| Max fee basis points | Must be 0 | Any, fixed at lock time | Capped (e.g. ≤ 100 bps) |
+| Max fee amount | Must be 0 | Any, fixed | Capped |
+| Config change after lock | **Impossible** (`NoAuthorityExists`) | Possible unless authority is None | Possible within the cap |
+| Epoch-based change | N/A — no authority to schedule one | **Breaks it**: a change at `epoch+2` invalidates par computed at lock | Bounded by the cap |
+| Redemption behaviour | Transfers par; no fee taken | Transfers gross, delivers net par | Transfers gross, delivers ≥ par − cap |
+| Received vs recorded | **Equal, exactly** | Equal by construction (par = net) | Within the cap |
+| Can the user receive less than promised? | **No** | No, if the fee cannot change | Yes, up to the cap |
+| Can a token trap funds? | No | No | No, but value is lost to fees |
+| Cost | Excludes all fee-on-transfer tokens | Excludes only mutable-fee tokens | Admits more tokens, accepts bounded loss |
+
+**Why A was implemented.** It is the only option that cannot lose user funds
+under any authority behaviour, and it required no change to par semantics.
+**B is the recommended V2** — it admits the legitimate fee-on-transfer market
+and is still provably safe *provided the authority is None*.
+
+**This is a policy choice, stated explicitly rather than taken silently.**
+Switching to B is a bounded change:
+
+```rust
+// token22.rs — replace the zero-fee requirement with a net-par computation.
+// Still REQUIRE transfer_fee_config_authority == None: without it, no par
+// computed at lock time survives an epoch+2 re-pricing.
+pub fn deliverable_par(cfg: &TransferFeeConfig, gross: u64, epoch: u64) -> Result<u64> {
+    let fee = cfg.calculate_epoch_fee(epoch, gross).ok_or(PhewError::MathOverflow)?;
+    gross.checked_sub(fee).ok_or(PhewError::MathOverflow.into())
+}
+
+// lib.rs, create_token_lock, replacing `p.amount_received = received;`
+p.amount_received = match ctx.accounts.token_program.key() {
+    k if k == spl_token_2022::ID =>
+        token22::deliverable_par_for_mint(&ctx.accounts.mint.to_account_info(), received)?,
+    _ => received,
+};
+```
+
+Plus: a `gross_deposited` column so the UI can show the fee, a database
+migration for it, and an update to `redemption-e2e-results.md`. Not done —
+it changes par semantics and the deployed artifact, and that is the user's
+decision, not mine.
+
+## 1.4 Executed results — R-06
+
+| # | Case | Mint TLV verified | authority None | older/newer bps | Lock | Vault Δ | Promised | Delivered | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| f1 | mutable authority, 100 bps | ✓ | no | 100/100 | **6020** | 0 | — | — | **PASSED** |
+| f2 | mutable authority, **0 bps today** | ✓ | no | 0/0 | **6020** | 0 | — | — | **PASSED** |
+| f3 | mutable + **admin override** | ✓ | no | 100/100 | **6020** | 0 | — | — | **PASSED** |
+| f4 | immutable, 500 bps | ✓ | **yes** | 500/500 | **6021** | 0 | — | — | **PASSED** |
+| f5 | immutable, 500 bps + **override** | ✓ | yes | 500/500 | **6021** | 0 | — | — | **PASSED** |
+| f6 | **immutable, 0 bps** | ✓ | yes | 0/0 | **Ok** | +100,000 | 100,000 | **100,000** | **PASSED** |
+| f7 | `SetTransferFee` **after** lock | ✓ | yes | 0/0 | Ok | — | 100,000 | **100,000** after 3 epochs | **PASSED** |
+
+**f6 is the control**: it proves f1–f5 are the fee logic working and not a
+blanket refusal of `TransferFeeConfig`. **Shortfall 0.**
+
+**f7** proves the post-lock attack is closed *by construction*:
+`SetTransferFee` returns `Custom(29)` `NoAuthorityExists` — there is no key
+that can perform it. Three epochs later, full par is still delivered.
+
+`f2` is worth noting: a 0 bps fee **today** is still refused if the authority
+exists, because the authority is the risk, not the current rate.
+
+## 1.5 R-06 remaining limitations
+
+| ID | Severity | Limitation |
 |---|---|---|
-| **ConfidentialTransferMint** | **High** | In `NEVER_ALLOWED`. Its initializer takes an ElGamal pubkey and auditor configuration that this harness does not construct, so the mint could not be created honestly. Rather than assert a result from a mint that lacks the extension, it is recorded as **NOT TESTED**. The rejection path is identical code to the five proven ones (`NEVER_ALLOWED.contains(ext)`), which is an argument, not evidence. |
-| **TokenMetadata** | Medium | Allow-listed. Requires the metadata-pointer + TLV metadata initialization sequence; not built. **NOT TESTED**. |
-| **ScaledUiAmount** | Medium | Allow-listed. Not built. **NOT TESTED**. |
-| **Post-lock hostile state** | **High** | `validate_redeemable` re-checks extensions at redemption, because a mint can turn hostile *after* a lock is created. Making a mint acquire a `NEVER_ALLOWED` extension post-creation is not possible through the normal instruction set, so this path is **NOT TESTED**. It is the protocol's defence against a mint that is safe at lock time and hostile later. |
-| **Transfer fee raised after lock** | **High** | Related: a fee raised to 100% between lock and redemption. `validate_redeemable` does not check fee *rates*, only forbidden extensions — so a `TransferFeeConfig` mint whose fee is later raised could pay out less than `amount_received`. **NOT TESTED, and a possible gap in the logic itself**, not merely in the tests. Recorded as a finding. |
-| Multiple extensions on one mint | Low | Each test uses a single extension. A mint combining an allowed and a forbidden one is **NOT TESTED**, though the loop checks every entry. |
-| Token-2022 **account** extensions | Low | Only *mint* extensions are covered. Account-level extensions (`MemoTransfer`, `CpiGuard`, `ImmutableOwner`) are not validated by `validate_mint` at all. |
+| F-1 | Medium | The accepted shape excludes the entire legitimate fee-on-transfer market. A product decision, not a security one — Approach B is the path. |
+| F-2 | Medium | `withdraw_withheld_authority` is **not** checked. It cannot change fee rates, so it cannot shortchange a zero-fee mint, but it is unvalidated and would matter under Approach B. |
+| F-3 | Low | `validate_redeemable` re-reads the fee config, which with a None authority cannot have changed. Defence in depth with no demonstrated failure mode. |
+| F-4 | Low | A mint that drops its authority *after* a lock was refused would then be lockable — correct, but it means refusal is not permanent and the UI should not cache it. |
 
-## Status summary
+---
 
-| Requirement | Status |
+# Part 2 — complete extension coverage
+
+## 2.1 Classification
+
+| Extension | Classification | Verified by execution | Code |
+|---|---|---|---|
+| *(none — bare T2022 mint)* | **explicitly supported** | **PASSED** — locked + redeemed 70,000 | — |
+| `TransferFeeConfig` | **supported with restrictions** — authority must be None **and** fee 0/0 | **PASSED** — 7 tests | 6020 / 6021 |
+| `MetadataPointer` | **explicitly supported** | **PASSED** — locked + redeemed 40,000 | — |
+| `TokenMetadata` | **explicitly supported** | **PASSED** — locked + redeemed 50,000, TLV `[18,19]` | — |
+| `InterestBearingConfig` | **explicitly supported** | **PASSED** — locked + redeemed 50,000 | — |
+| `ScaledUiAmount` | **explicitly supported** | **PASSED** — locked + redeemed 45,000 | — |
+| `TransferHook` | **rejected** | **PASSED** — incl. admin override | 6012 |
+| `PermanentDelegate` | **rejected** | **PASSED** — incl. override | 6012 |
+| `NonTransferable` | **rejected** | **PASSED** — incl. override | 6012 |
+| `MintCloseAuthority` | **rejected** | **PASSED** — incl. override | 6012 |
+| `Pausable` | **rejected** | **PASSED** — incl. override | 6012 |
+| `ConfidentialTransferMint` | **rejected** | **PASSED** — incl. override | 6012 |
+| `DefaultAccountState` | **rejected by default, admitted by admin review** | **PASSED** — both branches | 6012 / Ok |
+| Account-level (`MemoTransfer`, `CpiGuard`, `ImmutableOwner`) | **not yet tested** | **NOT TESTED** — `validate_mint` inspects mint extensions only | — |
+| `GroupPointer`, `TokenGroup`, `GroupMemberPointer`, `TokenGroupMember`, `ConfidentialMintBurn` | **rejected by default** (not allow-listed) | **NOT TESTED** individually | 6012 expected |
+
+All six `NEVER_ALLOWED` extensions are now executed. Previously one was.
+
+## 2.2 Why each rejection
+
+| Extension | Custody consequence |
 |---|---|
-| Test suite exists | **IMPLEMENTED** |
-| Compiles | **COMPILED** — 0 errors, 0 warnings |
-| Executed | **EXECUTED** — 10 tests |
-| Passed | **PASSED** — 10/10, exit 0 |
-| Mint configuration recorded per test | **PASSED** — TLV discriminants asserted |
-| Vault delta / amount_received recorded | **PASSED** |
-| Position state + NFT ownership recorded | **PASSED** |
-| Error codes recorded | **PASSED** — all rejections `6012` |
-| Rollback behaviour recorded | **PASSED** — atomic in all 8 rejection cases |
-| Every allow-listed extension executed | **FAILED to complete** — 3 of 5 covered (TokenMetadata, ScaledUiAmount missing) |
-| Every rejected extension executed | **FAILED to complete** — 5 of 6 covered (ConfidentialTransferMint missing) |
-| Verified in CI on Linux | **NOT TESTED** — not pushed |
+| `TransferHook` | Arbitrary program code runs on every transfer, so a hostile hook can make **redemption** fail permanently and strand principal. A swap can tolerate this; a vault cannot. |
+| `PermanentDelegate` | The delegate can move tokens out of the vault at will. |
+| `NonTransferable` | Tokens can never leave the vault — the position is permanently unredeemable. |
+| `MintCloseAuthority` | The mint can be closed and re-created at the same address with different extensions, invalidating every check made at lock time. |
+| `Pausable` | Transfers can be frozen at will, which freezes redemption. |
+| `ConfidentialTransferMint` | Vault holdings are not publicly verifiable, so `amount_received` is unauditable. |
+
+## 2.3 Encoding defects found by testing
+
+1. **Over-allocated mints.** A generous 700 bytes failed `InitializeMint2` with
+   `InvalidAccountData` for all ten tests including the zero-extension control.
+   Correct is **82** for a bare mint and `166 + Σ(4 + tlv_len)` with
+   extensions.
+2. **`TransferHook` sized 65 instead of 64** — I had counted a `transferring`
+   field that belongs to `TransferHookAccount`, not the mint extension.
+   Determined empirically: Token-2022 accepts exactly 234 bytes.
+3. **`TokenMetadata` discriminator wrong.** I used
+   `sha256("spl_token_metadata_interface:initialize_account_data")`; the actual
+   `#[discriminator_hash_input]` is
+   `"spl_token_metadata_interface:initialize_account"`. The wrong value gave
+   `Custom(12)` `InvalidInstruction`. Correct: `d2e11ea258b84d8d`.
+
+Each was caught by the TLV assertion or by the real program refusing the
+instruction, which is precisely why the fixtures assert extension presence
+before testing our program.
+
+## 2.4 Post-lock hostile state
+
+| Scenario | Status |
+|---|---|
+| Fee raised after lock | **PASSED** — impossible on an accepted mint (`f7`, `Custom(29)`) |
+| Mint acquires a `NEVER_ALLOWED` extension after lock | **NOT TESTED** — not reachable through the standard Token-2022 instruction set; extensions cannot be added to an initialized mint. `validate_redeemable` re-checks anyway |
+| `DefaultAccountState` flipped to Frozen after lock | **NOT TESTED** — **and a real gap.** `DefaultAccountState` can be admitted by admin override, its authority can later set the default to Frozen, and `validate_redeemable` does not inspect it. New accounts would be frozen on creation; whether an *existing* vault/claimant ATA is affected is unverified. Recorded as finding **T-1** |
+| `InterestBearingConfig` rate changed after lock | **NOT TESTED** — display multiplier only; raw amounts unaffected, so no par impact |
+| `ScaledUiAmount` multiplier changed after lock | **NOT TESTED** — same reasoning |
+
+## 2.5 Part 2 limitations
+
+| ID | Severity | Limitation |
+|---|---|---|
+| **T-1** | **Medium** | `DefaultAccountState` is admissible by admin override and its authority can later set the default to Frozen. `validate_redeemable` does not check it. Needs either removal from the override-admissible set or a redemption-time check. |
+| T-2 | Low | Account-level extensions are never validated; `validate_mint` inspects the mint only. |
+| T-3 | Low | Only single-extension mints are tested. A mint combining an allowed and a forbidden extension is **NOT TESTED**, though the loop checks every TLV entry. |
+| T-4 | Low | Group/member and `ConfidentialMintBurn` extensions fall through to the not-allow-listed branch and are **NOT TESTED** individually. |
+
+## 2.6 Status
+
+| Claim | Level |
+|---|---|
+| Fix implemented | **IMPLEMENTED** |
+| Program compiles for SBF | **COMPILED** — `cargo build-sbf` exit 0, SBF stack gate PASS (1293 symbols) |
+| Tests executed | **EXECUTED** — 13 + 7 |
+| Tests pass | **PASSED** — 20/20, exit 0 |
+| Artifact re-baselined with a documented reason | **DONE** — `74cc7c6552511f49…` at commit `ef1fb4b`, clean tree |
+| Executed on Linux | **NOT TESTED** |
+| Executed against a full validator | **NOT TESTED** |
+| Independently audited | **NOT DONE** |
+| **R-06** | **VERIFIED for the implemented policy (A)**; the Approach-B decision is **OPEN** |

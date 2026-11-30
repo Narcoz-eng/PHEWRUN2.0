@@ -118,6 +118,20 @@ execute concurrently — the second observes `stored_status == Redeemed`. The
 ordering (commit before pay) additionally means no re-entrant CPI could
 observe an ACTIVE position with an in-flight payout.
 
+## An observed flake, recorded rather than smoothed over
+
+During one full-suite run on 2026-11-30 (`cargo test`, all seven binaries)
+the `concurrent` binary exited non-zero with no failing test named. It passed
+in isolation immediately afterwards, and three consecutive full-suite runs
+then gave 56 passed / 0 failed / exit 0.
+
+The likely cause is resource pressure: each test builds a fresh LiteSVM with
+five program binaries, and eight of them run in parallel within the binary
+while six other binaries run in sequence. It is recorded as an **observed
+one-off**, not as a diagnosed and fixed problem. The suite is therefore not
+claimed to be deterministic. If it recurs in CI the fix is to bound
+`--test-threads` for this binary rather than to retry it.
+
 ## Remaining limitations
 
 | Gap | Severity | Detail |

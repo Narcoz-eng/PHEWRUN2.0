@@ -1,10 +1,10 @@
 {
-  "artifact_sha256": "f660f54c720448969af81bae529eace6ae438372486747360dde62def58a6b22",
-  "approved_at": "2026-11-29T12:23:34Z",
-  "reason": "Initial baseline: phew_lock at commit 3990907, anchor 0.31.2 + mpl-core 0.12.1, built with platform-tools v1.52 (rustc 1.89.0-dev). Host rustc 1.100.1 proven not to affect output. Test deps isolated in tests/integration workspace (R26 fix).",
-  "source_commit": "3990907e2434a08972ece936405bbc9cdeb103d5",
-  "working_tree_dirty": true,
-  "cargo_lock_sha256": "de27db15f94daaccf7c6c6584d2400c6f5f1c491dfef3b5c80af96b74478f6be",
+  "artifact_sha256": "74cc7c6552511f49ef27bd3503feea2aa4fb2665cb1defc5d5276fdf4b76e104",
+  "approved_at": "2026-11-30T15:52:30Z",
+  "reason": "R-06 security fix: validate_transfer_fee() added to token22.rs, called from validate_mint and validate_redeemable. Rejects Token-2022 mints with a mutable transfer_fee_config_authority (6020) or any non-zero older/newer fee (6021). Closes a demonstrated total-confiscation path (position promised 99000, redeemed successfully, vault drained, claimant received 0) and a demonstrated outbound-fee shortfall on honest fee mints (promised 95000, delivered 90250). Evidence: tests/integration/tests/transferfee.rs, 7 tests passing. Previous baseline f660f54c7204 at commit 650be0f.",
+  "source_commit": "ef1fb4b1d52365082db0ac55d95d83a5d4e97fd9",
+  "working_tree_dirty": false,
+  "cargo_lock_sha256": "6639c1e88eadd3c4c0679e09ce9da99be992484d6660e60241751e59162df670",
   "build_command": "cargo build-sbf",
   "toolchain": {
     "deployment_sbf_rustc": "rustc 1.89.0-dev",
