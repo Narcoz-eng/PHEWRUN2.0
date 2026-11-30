@@ -628,8 +628,11 @@ fn copt(k: Option<&Address>) -> Vec<u8> {
 
 /// Extension initializer instruction data, ready to send before InitializeMint2.
 pub enum T22Ext {
-    /// basis points + maximum fee
+    /// basis points + maximum fee, WITH a mutable config authority (the payer)
     TransferFee { bps: u16, max_fee: u64 },
+    /// basis points + maximum fee with NO config authority, which makes
+    /// SetTransferFee fail with NoAuthorityExists — the fee is immutable.
+    TransferFeeImmutable { bps: u16, max_fee: u64 },
     TransferHook { program: Address },
     PermanentDelegate { delegate: Address },
     /// 1 = Initialized, 2 = Frozen
@@ -653,6 +656,7 @@ impl T22Ext {
         match self {
             // 32 + 32 + 8 + TransferFee(8+8+2) * 2
             T22Ext::TransferFee { .. } => 108,
+            T22Ext::TransferFeeImmutable { .. } => 108,
             // authority 32 + program_id 32. Determined empirically: Token-2022
             // accepts exactly 234 bytes (166 + 4 + 64). The `transferring`
             // PodBool belongs to the TransferHookAccount extension, not the
@@ -675,6 +679,14 @@ impl T22Ext {
             T22Ext::TransferFee { bps, max_fee } => {
                 let mut d = vec![26u8, 0];
                 d.extend_from_slice(&copt(Some(authority)));
+                d.extend_from_slice(&copt(Some(authority)));
+                d.extend_from_slice(&bps.to_le_bytes());
+                d.extend_from_slice(&max_fee.to_le_bytes());
+                d
+            }
+            T22Ext::TransferFeeImmutable { bps, max_fee } => {
+                let mut d = vec![26u8, 0];
+                d.extend_from_slice(&copt(None));  // no config authority -> immutable
                 d.extend_from_slice(&copt(Some(authority)));
                 d.extend_from_slice(&bps.to_le_bytes());
                 d.extend_from_slice(&max_fee.to_le_bytes());
@@ -882,4 +894,79 @@ pub fn classify(err: &str) -> Reject {
     } else {
         Reject::Other(err.to_string())
     }
+}
+
+/// Token-2022 `SetTransferFee` (instruction 26, sub-instruction 5).
+/// Accounts: mint (writable), transfer_fee_config_authority (signer).
+pub fn set_transfer_fee(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    mint: &Address,
+    authority: &Keypair,
+    bps: u16,
+    maximum_fee: u64,
+) -> Result<(), String> {
+    let mut data = vec![26u8, 5];
+    data.extend_from_slice(&bps.to_le_bytes());
+    data.extend_from_slice(&maximum_fee.to_le_bytes());
+    let ix = Instruction {
+        program_id: addr(TOKEN22_ID),
+        accounts: vec![
+            AccountMeta::new(*mint, false),
+            AccountMeta::new_readonly(authority.pubkey(), true),
+        ],
+        data,
+    };
+    let extra: Vec<&Keypair> = if authority.pubkey() == payer.pubkey() { vec![] } else { vec![authority] };
+    send(svm, &[ix], payer, &extra)
+}
+
+/// Advance the epoch. A fee change takes effect at `current_epoch + 2`
+/// ("set two epochs ahead to avoid rug pulls at the end of an epoch" —
+/// spl-token-2022 processor), so a lock longer than two epochs can be
+/// re-priced before it is redeemed.
+pub fn warp_epochs(svm: &mut LiteSVM, n: u64) {
+    let mut c = svm.get_sysvar::<Clock>();
+    c.epoch += n;
+    svm.set_sysvar::<Clock>(&c);
+}
+
+pub fn current_epoch(svm: &LiteSVM) -> u64 {
+    svm.get_sysvar::<Clock>().epoch
+}
+
+/// Read the live fee parameters out of a mint's TransferFeeConfig TLV.
+/// Layout within the entry: authority 32 | withdraw_withheld 32 |
+/// withheld_amount 8 | older(epoch 8, max 8, bps 2) | newer(epoch 8, max 8, bps 2)
+pub struct FeeConfig {
+    pub config_authority_is_none: bool,
+    pub older_epoch: u64,
+    pub older_max: u64,
+    pub older_bps: u16,
+    pub newer_epoch: u64,
+    pub newer_max: u64,
+    pub newer_bps: u16,
+}
+
+pub fn read_fee_config(svm: &LiteSVM, mint: &Address) -> Option<FeeConfig> {
+    let a = svm.get_account(mint)?;
+    let d = &a.data;
+    let mut i = 166usize;
+    while i + 4 <= d.len() {
+        let t = u16::from_le_bytes([d[i], d[i + 1]]);
+        let l = u16::from_le_bytes([d[i + 2], d[i + 3]]) as usize;
+        if t == 0 { break; }
+        if t == ext::TRANSFER_FEE_CONFIG {
+            let b = &d[i + 4..i + 4 + l];
+            let g = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+            let g2 = |o: usize| u16::from_le_bytes(b[o..o + 2].try_into().unwrap());
+            return Some(FeeConfig {
+                config_authority_is_none: b[0..32].iter().all(|x| *x == 0),
+                older_epoch: g(72), older_max: g(80), older_bps: g2(88),
+                newer_epoch: g(90), newer_max: g(98), newer_bps: g2(106),
+            });
+        }
+        i += 4 + l;
+    }
+    None
 }

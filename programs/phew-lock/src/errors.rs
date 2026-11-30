@@ -51,4 +51,10 @@ pub enum PhewError {
     FeeAboveMaximum,
     #[msg("timelock has not elapsed")]
     TimelockPending,
+
+    // ── transfer-fee integrity (R-06) ─────────────────────────────────────
+    #[msg("mint has a mutable transfer-fee authority; the fee could be raised to 100% after the lock and confiscate the principal")]
+    MutableTransferFee,
+    #[msg("mint charges a non-zero transfer fee; redemption would deliver less than the recorded par")]
+    NonZeroTransferFee,
 }

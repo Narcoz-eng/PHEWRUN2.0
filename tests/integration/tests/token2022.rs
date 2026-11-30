@@ -143,27 +143,29 @@ fn exercise(
 // ══════════════════════════════════════════════════════ ALLOWED extensions ══
 
 #[test]
-fn t22_transfer_fee_config_is_supported_and_par_is_what_arrived() {
-    // The extension flagged for special attention. 5% fee, cap 1_000_000.
-    // Lock 100_000 -> the vault receives 95_000, and `amount_received` MUST be
-    // 95_000, not 100_000. Paying out 100_000 on a 95_000 vault would be
-    // insolvency; recording 100_000 and paying 95_000 would shortchange the
-    // holder. Both are financial errors, so this is the test that matters.
+fn t22_fee_bearing_mint_is_now_refused_see_transferfee_rs() {
+    // CHANGED BY R-06. This test previously asserted that a 500 bps mint was
+    // accepted and that `amount_received` recorded 95_000 of 100_000. That was
+    // true but insufficient: the OUTBOUND transfer is taxed too, so the
+    // claimant received 90_250 against a promised 95_000 — the protocol
+    // promised more than it could deliver. With a mutable fee authority it was
+    // worse: 99_000 promised, 0 delivered, total confiscation.
+    //
+    // A fee-bearing mint is now refused before the lock is accepted. The full
+    // matrix, including the one shape that IS supported (zero and immutable),
+    // lives in tests/transferfee.rs.
     let mut e = t22_env();
-    let o = exercise(&mut e, "TransferFeeConfig (500bps, allowed)",
+    let o = exercise(&mut e, "TransferFeeConfig 500bps (now refused)",
                      &[T22Ext::TransferFee { bps: 500, max_fee: 1_000_000 }],
                      &[ext::TRANSFER_FEE_CONFIG], 100_000, false);
     o.report();
-
-    o.lock_result.as_ref().expect("TransferFeeConfig is on the allow-list; the lock must succeed");
-    assert_eq!(o.vault_delta, 95_000, "5% fee withheld: vault received 95_000 of 100_000");
-    assert_eq!(o.amount_received, Some(95_000),
-               "amount_received MUST equal what ARRIVED, not what was sent");
-    assert_eq!(o.position_state, Some(Position::ACTIVE));
-    assert_eq!(o.nft_owner, Some(e.depositor.pubkey()));
-    o.redeem_result.as_ref().unwrap().as_ref()
-        .expect("a transfer-fee position must still be redeemable");
-    println!("     => par recorded as 95_000 and redeemed; no insolvency, no shortfall");
+    let err = o.lock_result.as_ref()
+        .expect_err("a mutable fee authority must be refused at lock time");
+    assert!(err.contains("6020"), "expected 6020 MutableTransferFee, got {err}");
+    assert_eq!(o.vault_delta, 0, "no principal moved");
+    assert_eq!(o.position_state, None, "no position created");
+    assert!(o.rolled_back, "creation rolled back atomically");
+    println!("     => see tests/transferfee.rs for the full R-06 matrix");
 }
 
 #[test]
