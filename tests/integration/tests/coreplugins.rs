@@ -613,3 +613,189 @@ fn r1_14_a_frozen_asset_can_be_thawed_and_then_transferred() {
     assert_eq!(asset_owner(&w.svm, &asset.pubkey()), buyer.pubkey());
     println!("R1-14 freeze -> blocked, thaw -> transferred");
 }
+
+// ═══════════ G. the permanent delegates — R1-b, the dangerous variants ════
+//
+// `PermanentTransferDelegate` and `PermanentBurnDelegate` are the two plugin
+// variants that could take a position away from its holder: the Core asset is
+// the redemption credential, so moving it moves the claim, and burning it
+// destroys the claim.
+//
+// These tests establish, empirically, whether either can ever be attached to
+// a Phew Run asset. Nothing here relies on the plugin's name or on mpl-core's
+// documentation.
+
+#[test]
+fn r1_15_the_asset_update_authority_chain_ends_at_a_pda() {
+    // The structural fact the rest of this section turns on.
+    //
+    // `create_token_lock` creates the asset with `collection: Some(...)`, so
+    // the asset's update authority is the COLLECTION, not a keypair. The
+    // collection's own update authority is the `config` PDA. A PDA cannot
+    // sign unless a program signs for it, and the only instruction that signs
+    // for `config` is `create_token_lock`'s CreateV2 CPI.
+    //
+    // So there is no key anywhere that can authorise an update-authority
+    // operation on a Phew Run asset.
+    let mut w = world(1_000_000);
+    let (asset, position, _vault) = lock(&mut w, 100_000, 0);
+
+    let (cfg, _) = config_pda();
+    assert_eq!(
+        collection_update_authority(&w.svm, &w.collection.pubkey()),
+        cfg,
+        "the collection's update authority must be the config PDA"
+    );
+
+    // And the position records that same collection, which `redeem` re-checks.
+    let p = read_position(&w.svm, &position);
+    assert_eq!(p.collection, w.collection.pubkey());
+    assert_eq!(asset_owner(&w.svm, &asset.pubkey()), w.depositor.pubkey());
+    println!("R1-15 asset -> collection {} -> config PDA {cfg}", w.collection.pubkey());
+}
+
+#[test]
+fn r1_16_the_owner_cannot_add_a_permanent_transfer_delegate() {
+    // The owner is NOT the authority for an authority-managed plugin. If this
+    // succeeded, a holder could attach a permanent transfer delegate to their
+    // own position NFT and then sell the NFT while retaining the ability to
+    // move it back — stealing the position from the buyer.
+    let mut w = world(1_000_000);
+    let (asset, _position, _vault) = lock(&mut w, 100_000, 0);
+    let dep = w.depositor.insecure_clone();
+    let coll = w.collection.pubkey();
+
+    let r = add_plugin(
+        &mut w.svm,
+        &dep,
+        &asset.pubkey(),
+        Some(&coll),
+        &dep,
+        plugin_permanent_transfer_delegate(),
+    );
+    let err = r.expect_err(
+        "the OWNER was able to attach a PermanentTransferDelegate. That is a path to \
+         selling a position NFT and then taking it back. Investigate before proceeding.",
+    );
+    println!("R1-16 owner AddPluginV1 PermanentTransferDelegate refused: {err}");
+}
+
+#[test]
+fn r1_17_a_stranger_cannot_add_a_permanent_transfer_delegate() {
+    let mut w = world(1_000_000);
+    let (asset, _position, _vault) = lock(&mut w, 100_000, 0);
+    let coll = w.collection.pubkey();
+    let attacker = funded(&mut w.svm, 10 * SOL);
+
+    let err = add_plugin(
+        &mut w.svm,
+        &attacker,
+        &asset.pubkey(),
+        Some(&coll),
+        &attacker,
+        plugin_permanent_transfer_delegate(),
+    )
+    .expect_err("a stranger attached a PermanentTransferDelegate to someone else's position");
+    println!("R1-17 stranger AddPluginV1 PermanentTransferDelegate refused: {err}");
+}
+
+#[test]
+fn r1_18_nobody_can_add_a_permanent_burn_delegate() {
+    // Burning the asset destroys the only credential able to redeem. If the
+    // position is still ACTIVE at that point the principal is unreachable:
+    // `redeem` loads the asset as `Account<BaseAssetV1>` and a burned account
+    // cannot be loaded.
+    let mut w = world(1_000_000);
+    let (asset, _position, _vault) = lock(&mut w, 100_000, 0);
+    let dep = w.depositor.insecure_clone();
+    let coll = w.collection.pubkey();
+    let attacker = funded(&mut w.svm, 10 * SOL);
+
+    for (who, label) in [(&dep, "owner"), (&attacker, "stranger")] {
+        let err = add_plugin(
+            &mut w.svm,
+            who,
+            &asset.pubkey(),
+            Some(&coll),
+            who,
+            plugin_permanent_burn_delegate(),
+        )
+        .expect_err(&format!(
+            "{label} attached a PermanentBurnDelegate — the asset could then be burned and              an ACTIVE position would become unredeemable"
+        ));
+        println!("R1-18 {label} AddPluginV1 PermanentBurnDelegate refused: {err}");
+    }
+}
+
+#[test]
+fn r1_19_nobody_can_add_a_permanent_freeze_delegate() {
+    // PermanentFreezeDelegate is authority-managed and, unlike the
+    // owner-managed FreezeDelegate, the owner cannot thaw it. A holder frozen
+    // this way could never sell — though by R1-5 they could still redeem, so
+    // the loss would be liquidity rather than principal.
+    let mut w = world(1_000_000);
+    let (asset, _position, _vault) = lock(&mut w, 100_000, 0);
+    let dep = w.depositor.insecure_clone();
+    let coll = w.collection.pubkey();
+    let attacker = funded(&mut w.svm, 10 * SOL);
+
+    for (who, label) in [(&dep, "owner"), (&attacker, "stranger")] {
+        let err = add_plugin(
+            &mut w.svm,
+            who,
+            &asset.pubkey(),
+            Some(&coll),
+            who,
+            plugin_permanent_freeze_delegate(true),
+        )
+        .expect_err(&format!("{label} attached a PermanentFreezeDelegate"));
+        println!("R1-19 {label} AddPluginV1 PermanentFreezeDelegate refused: {err}");
+    }
+}
+
+#[test]
+fn r1_20_control_owner_managed_succeeds_where_authority_managed_fails() {
+    // The control that makes R1-16..19 mean something.
+    //
+    // All four refusals return mpl-core Custom(9) "Invalid Authority" — the
+    // same generic code seen in R1-5. On its own that does not establish WHY.
+    // It could be the account order, the signer set, or the encoding.
+    //
+    // Here the signer, the accounts and the instruction are IDENTICAL across
+    // two calls. Only the plugin variant differs:
+    //
+    //   FreezeDelegate              (index 1, OWNER-managed)     -> succeeds
+    //   PermanentTransferDelegate   (index 7, AUTHORITY-managed)  -> refused
+    //
+    // So the refusal is attributable to the plugin's authority class, which is
+    // the property the security argument rests on: the asset's update
+    // authority is the collection, whose update authority is the `config` PDA,
+    // and no external key can sign for a PDA.
+    let mut w = world(1_000_000);
+    let (asset, _position, _vault) = lock(&mut w, 100_000, 0);
+    let dep = w.depositor.insecure_clone();
+    let coll = w.collection.pubkey();
+
+    // Owner-managed: the very same caller is accepted.
+    add_plugin(&mut w.svm, &dep, &asset.pubkey(), Some(&coll), &dep, plugin_freeze_delegate(false))
+        .expect("owner-managed FreezeDelegate must be accepted from this caller");
+
+    // Authority-managed: the same caller is refused.
+    let err = add_plugin(
+        &mut w.svm,
+        &dep,
+        &asset.pubkey(),
+        Some(&coll),
+        &dep,
+        plugin_permanent_transfer_delegate(),
+    )
+    .expect_err("authority-managed PermanentTransferDelegate must be refused from this caller");
+
+    assert!(
+        err.contains("Custom(9)"),
+        "expected mpl-core 9 Invalid Authority, got {err}"
+    );
+    println!(
+        "R1-20 same caller, same accounts: owner-managed ACCEPTED, authority-managed REFUSED ({err})"
+    );
+}

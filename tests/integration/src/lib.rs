@@ -1313,3 +1313,35 @@ pub fn update_plugin(
 pub fn asset_len(svm: &LiteSVM, asset: &Address) -> usize {
     svm.get_account(asset).expect("asset must exist").data.len()
 }
+
+/// `Plugin::PermanentTransferDelegate {}` — index 7, empty struct.
+/// The dangerous one: a holder of this delegation can move the asset, and the
+/// asset is the redemption credential.
+pub fn plugin_permanent_transfer_delegate() -> Vec<u8> {
+    vec![7u8]
+}
+
+/// `Plugin::PermanentBurnDelegate {}` — index 8, empty struct.
+/// Burning the asset would destroy the only credential able to redeem.
+pub fn plugin_permanent_burn_delegate() -> Vec<u8> {
+    vec![8u8]
+}
+
+/// `Plugin::PermanentFreezeDelegate { frozen }` — index 5.
+pub fn plugin_permanent_freeze_delegate(frozen: bool) -> Vec<u8> {
+    vec![5u8, u8::from(frozen)]
+}
+
+/// `BaseCollectionV1.update_authority`. Layout: key(1) + update_authority(32).
+///
+/// Used to prove WHY a permanent delegate can never reach a Phew Run asset:
+/// the asset's update authority is the collection, and the collection's
+/// update authority is the `config` PDA, for which no external key can sign.
+pub fn collection_update_authority(svm: &LiteSVM, collection: &Address) -> Address {
+    let a = svm.get_account(collection).expect("collection must exist");
+    assert_eq!(a.owner, addr(CORE_ID), "collection must be owned by mpl-core");
+    assert!(a.data.len() >= 33, "not a Core collection ({} bytes)", a.data.len());
+    let mut b = [0u8; 32];
+    b.copy_from_slice(&a.data[1..33]);
+    Address::from(b)
+}
