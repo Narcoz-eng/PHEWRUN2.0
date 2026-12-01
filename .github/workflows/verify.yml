@@ -165,7 +165,8 @@ jobs:
       # principle disagree, and the count was a bare total that could be met
       # while an entire suite was missing.
       #
-      # 61 tests across 8 binaries as of 2026-11-30:
+      # 76 tests across 9 binaries as of 2026-12-01:
+      #   coreplugins.rs 15 — R1, BaseAssetV1 vs real plugin-bearing Core assets
       #   adversarial.rs 13 — the rejection matrix
       #   token2022.rs   13 — every extension relevant to custody, executed
       #   protocol.rs     9 — admin surface + PDA binding
@@ -174,7 +175,7 @@ jobs:
       #   freeze.rs       5 — T-1/T-1b freeze-authority custody
       #   lifecycle.rs    5 — create -> transfer -> redeem -> cannot redeem twice
       #   smoke.rs        1 — harness loads the real programs
-      - name: integration tests (all eight binaries)
+      - name: integration tests (all nine binaries)
         working-directory: tests/integration
         run: |
           set -o pipefail
@@ -200,7 +201,7 @@ jobs:
           # Each named binary must appear AND must have run a non-zero count.
           # A deleted or renamed test file is a silent loss of coverage, so it
           # fails the job rather than quietly lowering the total.
-          for t in lifecycle adversarial protocol smoke token2022 concurrent transferfee freeze; do
+          for t in lifecycle adversarial protocol smoke token2022 concurrent transferfee freeze coreplugins; do
             if ! grep -qE "Running tests[/\\\\]$t\.rs" /tmp/it.log; then
               echo "::error::test binary '$t' did not run at all"; fail=1; continue
             fi
@@ -222,7 +223,9 @@ jobs:
           f=$(grep -oE '[0-9]+ failed' /tmp/it.log | awk '{s+=$1} END {print s+0}')
           echo "  total passed: $n   total failed: $f"
           [ "$f" -eq 0 ] || { echo "::error::$f test(s) failed"; fail=1; }
-          [ "$n" -ge 61 ] || { echo "::error::expected >=61 passing tests, got $n"; fail=1; }
+          # 61 as of 2026-11-30, +15 for coreplugins.rs (R1, plugin-bearing
+          # Metaplex Core assets) = 76.
+          [ "$n" -ge 76 ] || { echo "::error::expected >=76 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()

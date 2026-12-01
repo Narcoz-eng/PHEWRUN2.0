@@ -1186,3 +1186,130 @@ pub fn mint_freeze_authority(svm: &LiteSVM, mint: &Address) -> Option<Address> {
     b.copy_from_slice(&a.data[50..82]);
     Some(Address::from(b))
 }
+
+// ════════════════════════════════════════════ mpl-core plugins (R1) ════
+//
+// Encodings read from the PINNED crate source, not guessed:
+//   ~/.cargo/registry/.../mpl-core-0.12.1/src/generated/
+//     instructions/add_plugin_v1.rs      discriminator 2, account order below
+//     instructions/update_plugin_v1.rs   discriminator 6
+//     types/plugin.rs                    Plugin variant order
+//     types/plugin_authority.rs          None=0 Owner=1 UpdateAuthority=2 Address=3
+//
+// `Plugin` variant indices, from types/plugin.rs in declaration order:
+//   0 Royalties            1 FreezeDelegate      2 BurnDelegate
+//   3 TransferDelegate     4 UpdateDelegate      5 PermanentFreezeDelegate
+//   6 Attributes           7 PermanentTransferDelegate
+//   8 PermanentBurnDelegate 9 Edition           10 MasterEdition
+//  11 AddBlocker          12 ImmutableMetadata  13 VerifiedCreators
+//  14 Autograph           15 BubblegumV2        16 FreezeExecute
+//  17 PermanentFreezeExecute                    18 Groups
+//
+// **Index 6, Attributes, is the one `create_token_lock` attaches.** So every
+// asset this protocol creates is already plugin-bearing — which is the fact
+// R1 turns on.
+
+/// `Plugin::FreezeDelegate { frozen }` — owner-managed. Blocks TransferV1.
+pub fn plugin_freeze_delegate(frozen: bool) -> Vec<u8> {
+    vec![1u8, u8::from(frozen)]
+}
+
+/// `Plugin::TransferDelegate {}` — an empty, owner-managed struct.
+pub fn plugin_transfer_delegate() -> Vec<u8> {
+    vec![3u8]
+}
+
+/// `Plugin::Attributes` with an empty list. Index 6, same variant the program
+/// attaches, used to prove a SECOND Attributes plugin is refused.
+pub fn plugin_attributes_empty() -> Vec<u8> {
+    let mut d = vec![6u8];
+    d.extend_from_slice(&0u32.to_le_bytes()); // Vec<Attribute> length 0
+    d
+}
+
+/// `AddPluginV1` (discriminator 2).
+///
+/// Account order, from the generated client: asset(w), collection (writable
+/// when present, else the Core program id as a readonly placeholder),
+/// payer(w,signer), authority(readonly,signer) or placeholder, system_program,
+/// log_wrapper or placeholder.
+pub fn add_plugin(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    asset: &Address,
+    collection: Option<&Address>,
+    authority: &Keypair,
+    plugin: Vec<u8>,
+) -> Result<(), String> {
+    let core = addr(CORE_ID);
+    let mut data = vec![2u8];
+    data.extend_from_slice(&plugin);
+    data.push(0); // init_authority: Option<PluginAuthority>::None
+
+    let ix = Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            match collection {
+                Some(c) => AccountMeta::new(*c, false),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(authority.pubkey(), true),
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data,
+    };
+    let extra: Vec<&Keypair> = if authority.pubkey() == payer.pubkey() {
+        vec![]
+    } else {
+        vec![authority]
+    };
+    send(svm, &[ix], payer, &extra)
+}
+
+/// `UpdatePluginV1` (discriminator 6). Same account shape as AddPluginV1.
+pub fn update_plugin(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    asset: &Address,
+    collection: Option<&Address>,
+    authority: &Keypair,
+    plugin: Vec<u8>,
+) -> Result<(), String> {
+    let core = addr(CORE_ID);
+    let mut data = vec![6u8];
+    data.extend_from_slice(&plugin);
+
+    let ix = Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            match collection {
+                Some(c) => AccountMeta::new(*c, false),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(authority.pubkey(), true),
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data,
+    };
+    let extra: Vec<&Keypair> = if authority.pubkey() == payer.pubkey() {
+        vec![]
+    } else {
+        vec![authority]
+    };
+    send(svm, &[ix], payer, &extra)
+}
+
+/// Raw byte length of a Core asset account.
+///
+/// The only *observable* proof that plugin data was actually written. A bare
+/// `BaseAssetV1` is 1 + 32 + 33 + name + uri + 8; anything beyond that is the
+/// plugin header and registry.
+pub fn asset_len(svm: &LiteSVM, asset: &Address) -> usize {
+    svm.get_account(asset).expect("asset must exist").data.len()
+}
