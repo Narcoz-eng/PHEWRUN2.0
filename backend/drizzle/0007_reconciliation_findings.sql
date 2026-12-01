@@ -336,11 +336,33 @@ SELECT finding_key, position_pda, code, severity, is_financial, state,
 -- 6. RLS — deny-all, consistent with 0003
 --------------------------------------------------------------------------------
 ALTER TABLE reconciliation_findings ENABLE ROW LEVEL SECURITY;
-ALTER TABLE reconciliation_findings FORCE ROW LEVEL SECURITY;
 
--- No policy is created, so no non-owner role can read or write it. The
--- reconciler reaches it through its own credential (O-2g), not through
--- phew_api.
+-- ⚠️ FORCE ROW LEVEL SECURITY IS DELIBERATELY *NOT* SET, and must not be.
+--
+-- The first version of this migration set it, and that was a defect found by
+-- self-review rather than by a test — because the tests run as a superuser,
+-- which bypasses RLS entirely and therefore could not see it.
+--
+-- FORCE's only effect is to subject the table's OWNER to policies as well.
+-- With zero policies that makes the table unreadable BY ITS OWNER, and the
+-- failure is silent: a SELECT returns **zero rows**, not an error.
+-- Demonstrated on this schema, as a non-superuser owner:
+--
+--     with FORCE,    owner sees rows: 0     (after inserting one)
+--     without FORCE, owner sees rows: 1
+--
+-- That matters because `record_finding` is SECURITY DEFINER owned by the
+-- migration owner, and on Supabase `postgres` is NOT a superuser. With FORCE
+-- set, the reconciler would read an empty findings table, conclude everything
+-- was resolved, and never page anyone — a silent-empty failure mode in the
+-- one component whose entire job is to not be silent.
+--
+-- ENABLE alone still denies every non-owner role, because no policy exists.
+-- That preserves the deny-all posture from 0003 for the request path.
+--
+-- ⚠️ TRAP FOR WHOEVER PROVISIONS THE RECONCILER CREDENTIAL (O-2g):
+-- granting SELECT to a role without also creating a policy for it produces
+-- the same silent empty read. A new role needs a POLICY, not just a GRANT.
 REVOKE ALL ON reconciliation_findings FROM PUBLIC;
 
 --------------------------------------------------------------------------------
@@ -376,6 +398,18 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_class
                   WHERE relname = 'reconciliation_findings' AND relrowsecurity) THEN
     RAISE EXCEPTION 'RLS is not enabled on reconciliation_findings';
+  END IF;
+
+  -- The defect this migration shipped with once. FORCE + zero policies makes
+  -- the table silently unreadable by its own owner, so a future re-enable must
+  -- fail the migration rather than quietly blind the reconciler.
+  IF EXISTS (SELECT 1 FROM pg_class
+              WHERE relname = 'reconciliation_findings' AND relforcerowsecurity) THEN
+    RAISE EXCEPTION
+      'FORCE ROW LEVEL SECURITY is set on reconciliation_findings with % policies. '
+      'With no policy this makes the table return ZERO ROWS to its own owner, '
+      'silently, which would blind the reconciler. Use ENABLE only.',
+      (SELECT count(*) FROM pg_policies WHERE tablename = 'reconciliation_findings');
   END IF;
 
   RAISE NOTICE 'S1-3 finding lifecycle installed: 5 states, transition trigger, append-only, financial findings cannot be suppressed';
