@@ -93,7 +93,8 @@ re-applied for idempotency. **None applied to the Supabase project** (N-3).
 | HMAC-DRBG draw, domain separation, no ambient entropy | `IMPLEMENTED` · `TESTED LOCALLY` | source-scan check A10 |
 | Exact valid-combination counting | `IMPLEMENTED` · `TESTED LOCALLY` | 13,903,200 of 27,216,000 |
 | Marginal cost measurement | `IMPLEMENTED` · `TESTED LOCALLY` | $0.000000213 per image |
-| **Trait compositing / positioning** | 🔴 **`DESIGNED, NOT IMPLEMENTED`** | see §3.1 |
+| **Trait compositing / positioning** | `DESIGNED, PARTIALLY IMPLEMENTED`, **stopped early** | `poc-06`: data model + transform resolver written, renderer/validators not, **nothing run** |
+| **Collection identity brief, Art Bible, character, trait library** | 🔴 **`DESIGNED, NOT IMPLEMENTED`** | the actual bottleneck — `nft-engine/03-collection-production-pipeline.md` |
 | ORAO VRF integration | `DESIGNED, NOT IMPLEMENTED` | `--vrf` is a hex stand-in |
 | On-chain rarity commitment | `DESIGNED, NOT IMPLEMENTED` | no registry program |
 | Artist calibration tool | `DESIGNED, NOT IMPLEMENTED` | — |
@@ -123,12 +124,12 @@ Nothing is implemented against that design yet.
 | auth end-to-end | 29 | ✅ | ✅ |
 | runtime role escape | 13 | ✅ | ✅ |
 | HTTP integration | 23 | ✅ | ✅ |
-| reconciliation vs real Postgres | 13 | ✅ | ⏳ newly wired |
+| reconciliation vs real Postgres | 13 | ✅ | ✅ |
 | authorization model (SQL) | 14 | ✅ | ✅ |
 | runtime role + SECDEF audit (SQL) | 8 | ✅ | ✅ |
 | LiteSVM integration, 8 binaries | 61 | ✅ | ✅ (see §6) |
 | validator harness unit | 7 | ✅ | ✅ |
-| **validator RPC scenarios** | **34** | ❌ cannot run locally | ⏳ see §6 |
+| **validator RPC scenarios** | **34** | ❌ cannot run locally | ✅ **34/34 at `a7ca0da`** |
 | **Total written** | **378** | | |
 | **Total executed locally** | **344** | 0 failures | |
 
@@ -156,7 +157,8 @@ Preflight credential gate: 23 checks, executed in both directions
 |---|---|---|
 | 1 | `00f35ad` | 3 of 6 jobs failed. `backend-unit`, `program`, `audit` passed. |
 | 2 | `7c27e39` | same 3 failures, now with diagnostics attached |
-| 3 | `8224595` | in flight at the time of writing |
+| 3 | `8224595` | 4 of 6 green. `program-runtime` fixed. Two defects of mine remained (§6.3) |
+| 4 | `a7ca0da` | ✅ **all 6 jobs green, 92/92 steps.** All 34 RPC scenarios + 7 harness unit tests passed against a real validator. |
 
 ### 6.1 The headline failure was a false alarm, and the first report of it was wrong
 

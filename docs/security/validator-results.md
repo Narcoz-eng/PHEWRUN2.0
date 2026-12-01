@@ -31,6 +31,42 @@ Date: 2026-11-30, **updated 2026-12-01**
 > **BLOCKED — no harness**; it is **IMPLEMENTED, PENDING CI EXECUTION**. They
 > are still **not** validator evidence until CI runs them, and nothing in this
 > document claims otherwise.
+>
+> ### Update 2 — 2026-12-01, later: the harness has now executed
+>
+> **Run #8, commit `a7ca0dad28c1266d3ea2724ae453f9e0f267ee33`, all six CI jobs
+> green, 92/92 steps.** All 34 RPC scenario tests and 7 harness unit tests
+> passed against a real validator.
+>
+> ### The seven evidence levels, never collapsed into one label
+>
+> | | Level | Status |
+> |---|---|---|
+> | **A** | Windows local execution | ✅ 344 tests, 0 failures |
+> | **B** | Linux CI execution | ✅ run #8, all 6 jobs, 92/92 steps |
+> | **C** | LiteSVM execution | ✅ 61 tests, 8 binaries — **an in-process SVM, not a validator** |
+> | **D** | **Genesis preload** validation (`--bpf-program`) | ✅ account exists, runtime reports it executable, deployed bytes byte-identical to the hash-gated artifact, loader ownership recorded |
+> | **E** | **Genuine upgradeable-loader deployment** | 🔴 **`BLOCKED` by F-10.** Never attempted. |
+> | **F** | Full real-validator lifecycle over RPC | ✅ 34/34 scenarios — **against D, not against E** |
+> | **G** | Independent external audit | ❌ nothing |
+>
+> **D and E are different things and the earlier wording conflated them.**
+> `--bpf-program` preloads a program account into genesis. It does not create
+> `ProgramData`, does not set an upgrade authority, and does not exercise the
+> loader. The previous description of the validator job — "program deployment
+> through the real BPF loader" — was **overstated**; that load is closer to
+> LiteSVM's `add_program` than it admitted. The grep for
+> `Authority|ProgramData|Last Deployed` failing on the first real run is what
+> exposed it.
+>
+> So level **F is real and is reported against level D.** Nothing here claims
+> level E, and level E is what an auditor will ask for.
+>
+> Remaining gaps are enumerated as **V-1 … V-10** in
+> `closure-phase-report.md` §6.6. The two that matter: **V-1** genuine loader
+> deployment (blocked by F-10) and **V-2** `BaseAssetV1` against real
+> plugin-bearing Metaplex Core assets — R1, the oldest open Critical, blocked
+> by nothing and still not executed.
 
 **Headline (2026-11-30, still true of this host): the validator has NOT run
 locally. No validator result is claimed from this machine.**

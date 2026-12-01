@@ -112,11 +112,11 @@ Five distinct categories, never collapsed into "validator tested":
 | Category | Status |
 |---|---|
 | A. Windows local execution | ✅ 344 tests |
-| B. Linux CI execution | ✅ (see current-system-state §6) |
+| B. Linux CI execution | ✅ all 6 jobs green, 92/92 steps, `a7ca0da` |
 | C. LiteSVM execution | ✅ 61 tests — **not a validator** |
 | D. Genesis preload validation | ✅ account exists, executable, bytes match the artifact |
 | E. **Genuine upgradeable-loader deployment** | 🔴 `BLOCKED` by S0 |
-| F. **Full real-validator lifecycle** | ⏳ harness implemented; CI execution in progress |
+| F. **Full real-validator lifecycle** | ✅ 34/34 scenarios passed — **against category D, not E** |
 
 | # | Criterion |
 |---|---|
@@ -145,13 +145,37 @@ artifact wastes the engagement.
 
 ---
 
-## N1 — NFT engine proof of concept
+## N0 — Collection identity and Art Bible ← **the actual first NFT task**
 
 | | |
 |---|---|
 | Status | `DESIGNED, NOT IMPLEMENTED` |
+| Plan | [`../nft-engine/03-collection-production-pipeline.md`](../nft-engine/03-collection-production-pipeline.md) |
+| Depends on | **owner input only** |
+
+Repointed on owner direction: the bottleneck is that there is no Art Bible, no
+original character and no trait library — not that positioning is unsolved.
+Five open questions for the owner are in §9 of that document; question 2
+(production method) carries **R24, art IP not assigned in writing**, which must
+be settled *before* any art is produced.
+
+| # | Criterion |
+|---|---|
+| N0-1 | Signed-off collection identity brief |
+| N0-2 | Art Bible, versioned and hashed, with a named art director |
+| N0-3 | Base character and proportion rig per archetype, measured from the approved art |
+| N0-4 | Trait library with **anchor/origin metadata captured during production** — not reconstructed afterwards |
+| N0-5 | Work-for-hire IP assignment executed before production starts (R24) |
+
+---
+
+## N1 — NFT engine compositing proof of concept
+
+| | |
+|---|---|
+| Status | `DESIGNED, PARTIALLY IMPLEMENTED`, stopped early on redirect |
 | Proposal | [`../nft-engine/02-poc-proposal.md`](../nft-engine/02-poc-proposal.md) |
-| Depends on | nothing technical — **parallelisable with S0–S4** |
+| Depends on | **N0** for real assets; the data model and resolver already exist |
 
 **Position:** if capacity is limited, S0 first. A protocol that cannot deploy
 has no use for a collection engine. But N1 blocks all art spending, so starting
