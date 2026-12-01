@@ -68,8 +68,9 @@ jobs:
           f=$(grep -oE '^. fail [0-9]+' /tmp/unit.log | grep -oE '[0-9]+' || echo 1)
           echo "backend unit: $p passed, $f failed"
           [ "$f" -eq 0 ] || { echo "::error::backend unit failures"; exit 1; }
-          # 111 domain/ingest/auth + 47 reconciliation comparison tests.
-          [ "$p" -ge 158 ] || { echo "::error::expected >=158 unit tests, got $p"; exit 1; }
+          # 111 domain/ingest/auth + 47 reconciliation comparison + 25 S1-3
+          # finding-lifecycle tests.
+          [ "$p" -ge 183 ] || { echo "::error::expected >=183 unit tests, got $p"; exit 1; }
         working-directory: backend
 
   # ── on-chain program: build + the SBF stack gate, incl. its negative test ──
@@ -388,6 +389,31 @@ jobs:
           echo "reconciliation db tests: $p passed, $f failed"
           [ "$f" -eq 0 ] || { echo "::error::reconciliation failures"; exit 1; }
           [ "$p" -ge 13 ] || { echo "::error::expected >=13, got $p"; exit 1; }
+        working-directory: backend
+
+      # ── S1-3 finding lifecycle (0007) ────────────────────────────────────
+      #
+      # F-11 made financial divergences ALERT_ONLY. Without a lifecycle an
+      # unresolvable one pages on every sweep until a human mutes the alert,
+      # and then the next genuine divergence is muted too. 0007 installs the
+      # state machine; these tests prove the DATABASE enforces it, not only the
+      # application — including that a FINANCIAL finding cannot be suppressed
+      # even by raw SQL with a reason and an authoriser.
+      - name: apply the finding lifecycle migration (0007)
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0007_reconciliation_findings.sql
+        working-directory: backend
+      - name: 0007 is idempotent
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0007_reconciliation_findings.sql
+        working-directory: backend
+      - name: finding lifecycle against a real database
+        run: |
+          set -o pipefail
+          npm run test:findings 2>&1 | tee /tmp/findings.log
+          p=$(grep -oE '^. pass [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 0)
+          f=$(grep -oE '^. fail [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 1)
+          echo "finding lifecycle tests: $p passed, $f failed"
+          [ "$f" -eq 0 ] || { echo "::error::finding lifecycle failures"; exit 1; }
+          [ "$p" -ge 28 ] || { echo "::error::expected >=28, got $p"; exit 1; }
         working-directory: backend
 
       # ── the deployment credential gate (O-3) ─────────────────────────────
