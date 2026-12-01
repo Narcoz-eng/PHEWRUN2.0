@@ -4,7 +4,7 @@
 disagrees about a finding's status, this file is current and the other is
 superseded.
 
-Date: 2026-12-01 · Branch `security/closure-phase` · HEAD `36fde62`
+Date: 2026-12-01 · Branch `security/closure-phase` · HEAD `007d117`
 Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 
 ## Status vocabulary
@@ -17,6 +17,7 @@ Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 | `MITIGATED` | a control exists and is executed, but closure criteria are unmet |
 | `RESOLVED_PENDING_REVIEW` | believed fixed with evidence; awaiting independent review |
 | `CLOSED` | closure criteria met, with executed evidence |
+| `RISK_ACCEPTED_PENDING_OWNER_APPROVAL` | engineering judgement only. **Not a decision, not remediation, not mitigation.** |
 | `RISK_ACCEPTED` | **owner decision**, scope and consequences recorded. Not remediation. |
 | `REQUIRES_OWNER_DECISION` | stopped at a decision boundary |
 
@@ -58,9 +59,9 @@ proving the scenario, or the work moved to another milestone.
 | **Component** | `redeem`'s `Account<'info, BaseAssetV1>`; mpl-core 0.12.1 |
 | **Description** | If `BaseAssetV1` mis-deserialised a plugin-bearing asset, `asset.owner` would be read from the wrong offset and the program would pay the wrong party. |
 | **Exploit scenario** | Attacker crafts or mutates a plugin set that shifts the owner field; `redeem` reads an attacker-controlled value as the owner → total vault loss. |
-| **Evidence** | **15 tests, 15 passed**, level **C** — `tests/integration/tests/coreplugins.rs`, `docs/security/r1-core-plugins-report.md`. Production asset measured at **289 bytes** (plugin-bearing); owner read unchanged at 289→301→312 bytes as plugins were added; a **frozen** asset still redeemed 200,000/200,000. |
+| **Evidence** | **21 tests, 21 passed**, level **C** — `tests/integration/tests/coreplugins.rs`, `docs/security/r1-core-plugins-report.md`. Production asset measured at **289 bytes** (plugin-bearing); owner read unchanged at 289→301→312 bytes as plugins were added; a **frozen** asset still redeemed 200,000/200,000. **R1-b now addressed:** no permanent delegate (`PermanentTransferDelegate` 7, `PermanentBurnDelegate` 8, `PermanentFreezeDelegate` 5) can be attached - owner and stranger both refused `Custom(9)`, with a same-caller control (owner-managed ACCEPTED vs authority-managed REFUSED) proving it is the plugin's authority class. The structural reason is asserted at runtime: the asset's update authority is the collection, whose update authority is the `config` PDA. |
 | **Key new fact** | `create_token_lock` attaches `Plugin::Attributes` itself, so every production asset is already plugin-bearing — the risk's likelihood is far lower than recorded, and prior suites had been exercising it unknowingly. |
-| **Closure criteria** | **R1-a** same scenarios at level F (real validator) **and R1-b** coverage of `PermanentTransferDelegate` / `PermanentBurnDelegate`, the variants that could move an asset away from its holder |
+| **Closure criteria** | **R1-a** same scenarios at level F (real validator). **R1-b is now met** at level C. |
 | **Owner** | protocol engineering |
 
 ### R25 — mpl-core `hooked` overflows the SBF stack
@@ -71,7 +72,9 @@ proving the scenario, or the work moved to another milestone.
 | **Status** | `MITIGATED` |
 | **Description** | `registry_records_to_plugin_list`, `Asset::deserialize`, `Collection::deserialize` exceed the 4,096-byte SBF frame. The toolchain reports `Error:` and still emits a `.so`. |
 | **Mitigation** | the program uses `BaseAssetV1` only, which does not route through `hooked`. Load-bearing, must never change. Enforced by `scripts/check-sbf.sh` incl. its negative test. R1's tests confirm the avoidance works in practice. |
-| **Remaining** | **not reported upstream to Metaplex.** Symbol-absence after LTO is strong but not proof of unreachability. |
+| **Evidence** | `r25-sbf-stack-overflow.md`. Offsets 4240/4104/4144 against 4096 (+144/+8/+48 B); all three symbols independently confirmed **absent** from the 1,296-symbol unstripped binary; source ban and reachability check green in CI every run. |
+| **Remediation applied** | `mpl-core` pinned **`=0.12.1`** (was a caret requirement, so `cargo update` could have drifted the overflow set). **Artifact measured unchanged**: `ad9ffb02...` before and after. |
+| **Remaining** | **R25-a: not reported upstream to Metaplex.** The one outstanding action, and it is free. Symbol absence after LTO is strong but static, not proof of unreachability. |
 | **Closure criteria** | reported upstream **and** runtime proof at level F that the symbols are unreachable from our entrypoints |
 
 ---
@@ -83,7 +86,7 @@ proving the scenario, or the work moved to another milestone.
 | **O-1** | `REQUIRES_OWNER_DECISION` | No upgrade-authority policy in force. A compromised authority defeats every control in the system, including SI-3.4. | mainnet | 6 decisions in `upgrade-authority-policy.md` §9; multisig created; authority transferred **in the same session as the deploy**; monitoring live before the first deposit |
 | **O-2a** | `OPEN` | Reconciliation has no runner, scheduler or `updated_slot` cursor. The comparison core exists; nothing calls it. | operational readiness | scheduled sweep running, paged `getProgramAccounts`, incremental cursor |
 | **O-2d** | `OPEN` | No escalation. `custodyAlert` is returned and logged; nothing pages. | operational readiness | injected divergence pages a human, tested |
-| **S1-3** | `OPEN` | No finding state machine, so an `ALERT_ONLY` divergence pages on every sweep until a human mutes it — the worst outcome of a correct detector. | O-2d | states OPEN/ACKNOWLEDGED/INVESTIGATING/RESOLVED/SUPPRESSED enforced in **both** DB and application; recurrence reopens; suppression audited and authorised |
+| **S1-3** | **`RESOLVED_PENDING_REVIEW`** | Finding state machine. **Implemented**: `drizzle/0007_reconciliation_findings.sql` + `findings.ts` / `findings-store.ts`. 5 states, transitions enforced in the DB (trigger) **and** the application; recurrence reopens with `reopen_count`; append-only; `finding_key`, `first_detected_at` and `is_financial` immutable; **a financial finding can never be suppressed** (CHECK + trigger + app). **25 pure + 28 real-Postgres tests, 0 failures.** | - | met at level A; needs level B confirmation and independent review |
 | **O-2g / O-3b** | `OPEN` | Indexer/reconciler DB credential does not exist. `phew_api` has SELECT only, correctly. | S1 | provisioned, passes its own preflight |
 | **O-3a** | `OPEN` | No deployment pipeline, so the preflight gate guards nothing. The gate itself is implemented and verified both directions. | deployment | gate blocking in a real pipeline |
 | **O-4** | **`CLOSED`** | Nothing had executed on Linux or in CI. | — | **met:** run #9, all 6 jobs, commit `6c7a41a` |
@@ -93,7 +96,7 @@ proving the scenario, or the work moved to another milestone.
 | **R17** | **`CLOSED`** | `0002_hardening.sql` never executed. | — | **met:** applied and re-applied on PG 17.6 and `postgres:16` in CI |
 | **R28** | **`CLOSED`** | "No version control." | — | **met:** repository with remote; CI executing |
 | **R4** | `OPEN` | Redeemed NFT resold as live. | — | default Burn; `finalize_nft` Core effects are **event-only**, so the control does not yet exist |
-| **R13** | `RISK_ACCEPTED` *(pending explicit owner sign-off)* | Seller redeems while listed on a third-party marketplace. | — | **irreducible**: blocking it would let a delegate lock users out (violates SI-3.4). Disclosed. **Needs a recorded owner acceptance — currently accepted by engineering judgement only.** |
+| **R13** | **`RISK_ACCEPTED_PENDING_OWNER_APPROVAL`** | Seller redeems while listed on a third-party marketplace. | — | **irreducible**: blocking it would let a delegate lock users out (violates SI-3.4). Disclosed. **Needs a recorded owner acceptance — currently accepted by engineering judgement only.** |
 | **R18 / R19** | `OPEN` | No approved frontend; no wallet integration. | V1 launch | — |
 | **R24** | `OPEN` | **Art IP not assigned in writing.** | **any art production** | executed work-for-hire agreement before a single asset is commissioned |
 
@@ -105,7 +108,7 @@ proving the scenario, or the work moved to another milestone.
 |---|---|---|---|
 | **O-7** | `OPEN` | `chain_events` has 4 monthly partitions; nothing schedules more. Writes fail ~4 months out. | scheduler implemented and tested |
 | **O-8** | `REQUIRES_OWNER_DECISION` | Approach A vs B for fee-bearing mints. A is in force and fail-safe. | decision; if B, all 12 proof obligations in `token-2022-policy.md` §3.4 discharged **before** immutability |
-| **O-9** | `RISK_ACCEPTED` *(engineering)* | `mint_authority` unconstrained → supply inflatable after a lock. Dilutes value; cannot touch vault balance or recorded par. | owner sign-off that "redeemable" is a token-count, not a value, guarantee |
+| **O-9** | **`RISK_ACCEPTED_PENDING_OWNER_APPROVAL`** | `mint_authority` unconstrained → supply inflatable after a lock. Dilutes value; cannot touch vault balance or recorded par. | owner sign-off that "redeemable" is a token-count, not a value, guarantee |
 | **O-10** | `OPEN` | In-process rate limiting only; `gc_nonces`/`gc_sessions` unscheduled. | distributed limiter, or explicit acceptance |
 | **O-11** | `OPEN` | No audit-log writes in the auth path. | implemented and tested |
 | **O-12** | `OPEN` | One Supabase project for dev and production; no staging. | staging provisioned; migration chain rehearsed with rollback |
@@ -131,10 +134,10 @@ proving the scenario, or the work moved to another milestone.
 | **F-7** | `RESOLVED_PENDING_REVIEW` | HTTP layer; 23 tests |
 | **F-8** | `CLOSED` | migration chain idempotent; applied 3× in sequence, exit 0, in CI |
 | **F-9** | `CLOSED` | discarded `Result` on program load |
-| **F-11** | `RESOLVED_PENDING_REVIEW` | D4 makes financial auto-repair impossible → `ALERT_ONLY`, enforced by a throw in `planRepairs`; operational path in `reconciliation-architecture.md` §5. **S1-3 remains open.** |
+| **F-11** | `RESOLVED_PENDING_REVIEW` | D4 makes financial auto-repair impossible → `ALERT_ONLY`, enforced by a throw in `planRepairs`; operational path in `reconciliation-architecture.md` §5. **S1-3 is now implemented** (see §2). |
 | **F-12** | `CLOSED` | preflight probes always roll back; verified in CI **against the owner credential**, where every probe succeeds, with a no-damage assertion |
 | **F-13** | `CLOSED` | chain collection pubkey ≠ DB `collection_id`; join via `collections.core_collection`; unknown collections reported blocked |
-| **F-14** | `MITIGATED` | repair-path duplication fixed (`UPSERT_NFT_OWNER`), covered by the "clean on the second run" test. **The alert path still needs S1-3.** |
+| **F-14** | `MITIGATED` | repair-path duplication fixed (`UPSERT_NFT_OWNER`), covered by the "clean on the second run" test. **The alert path is now covered by S1-3.** |
 | **R26** | `CLOSED` | dev-dependency changed the artifact; three isolated workspaces; artifact hash unchanged across adding `tests/validator` |
 
 ### 4.1 CI defects found and fixed (not product findings)
@@ -151,12 +154,12 @@ proving the scenario, or the work moved to another milestone.
 
 | | |
 |---|---|
-| Blockers | **3** (F-10, R1, R25) |
+| Blockers | **3** - F-10 `REQUIRES_OWNER_DECISION`; R1 and R25 both **`MITIGATED`** |
 | High open | 11 |
 | Medium/Low open | 15 |
 | `REQUIRES_OWNER_DECISION` | **4** (F-10, O-1, O-8, plus R13/O-9 sign-offs) |
 | Closed this phase | 8 |
-| `RESOLVED_PENDING_REVIEW` | 6 |
+| `RESOLVED_PENDING_REVIEW` | 7 (+S1-3) |
 | Independently audited | **0** |
 
 **Phew Run is not secure, not production-ready and not audit-ready.** Three
