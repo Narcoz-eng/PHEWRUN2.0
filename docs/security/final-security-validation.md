@@ -5,6 +5,14 @@ platform-tools v1.52, litesvm 0.18.2, cargo-deny 0.22.2
 Artifact: `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 (baselined at commit `0071369`, clean tree)
 
+> **SUPERSEDED IN PART — 2026-12-01.** The closure phase that followed this
+> document is reported in **`closure-phase-report.md`**, which carries the
+> current status of every item below, 101 further tests, seven new findings
+> (one of them a deployment blocker), and the CI and validator results. Where
+> the two disagree, the later document is current. Specifically superseded
+> here: O-1, O-2, O-3, O-5, O-6, O-8, B-1, B-2, the test accounting in §1, and
+> the "0 compiler warnings" claim in §2.
+
 **Phew Run is NOT production-ready and is NOT declared secure.** Independent
 external audit remains mandatory. A green local suite is not evidence of
 production readiness — nothing in this document has executed on Linux, in CI,

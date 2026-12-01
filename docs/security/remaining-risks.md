@@ -130,6 +130,18 @@ R1 is **not** closed on static evidence alone.
 
 ## 4. Environment constraints (factual)
 
+> **STALE as of 2026-12-01.** This section and R28 below describe the
+> environment as it was on 2026-11-29 and are now wrong in two places. They
+> are corrected here rather than rewritten, so the record of what was believed
+> when stays intact:
+>
+> | Claim below | Current fact |
+> |---|---|
+> | "Git repository / GitHub remote: ❌ none — CI cannot execute" | **Wrong.** The repository exists with remote `Narcoz-eng/PHEWRUN2.0`, and CI has executed — see `closure-phase-report.md` §6. **R28 is closed.** |
+> | "PostgreSQL / Docker: ❌ absent" | A portable PostgreSQL **17.6** was run from an unpacked binary archive with no administrative install. Docker is still absent. |
+> | "`solana-test-validator` on Windows: ❌ OS error 1314" | **Still true.** Re-verified 2026-12-01. |
+> | "LiteSVM (Rust) 0.17.0 … MSRV" | Superseded: the suite is on litesvm 0.18.2. |
+
 | Capability | Status |
 |---|---|
 | `solana-test-validator` on Windows | ❌ `OS error 1314` — symlink privilege. Needs Developer Mode or Administrator. |

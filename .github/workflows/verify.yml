@@ -160,9 +160,21 @@ jobs:
         working-directory: tests/integration
         run: |
           set -o pipefail
-          cargo test -- --nocapture 2>&1 | tee /tmp/it.log
+          cargo test -- --nocapture 2>&1 | tee /tmp/it.log || true
           echo "--- suite accounting ---"
           fail=0
+
+          # Surface the reason IN THE ANNOTATION, not only in the raw log.
+          # Raw job logs need an authenticated GitHub session; `::error::`
+          # annotations do not. When this job first ran on Linux it reported
+          # "all eight binaries did not run at all" and the actual cause — a
+          # build failure — was readable only to someone who could download
+          # the log. A CI failure whose reason is not in the annotation is a
+          # CI failure somebody has to re-run to understand.
+          if ! grep -qE 'Running tests[/\\]' /tmp/it.log; then
+            msg=$(tail -n 40 /tmp/it.log | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=cargo test produced no test binaries::${msg}"
+          fi
 
           # Each named binary must appear AND must have run a non-zero count.
           # A deleted or renamed test file is a silent loss of coverage, so it
@@ -363,8 +375,16 @@ jobs:
         run: |
           set -o pipefail
           psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"             -c "ALTER ROLE phew_api_login WITH PASSWORD 'ci_runtime_pw'"
-          DATABASE_URL="postgres://phew_api_login:ci_runtime_pw@localhost:5432/phewrun"             npm run preflight:db 2>&1 | tee /tmp/preflight-ok.log
-          grep -q "0 failures" /tmp/preflight-ok.log             || { echo "::error::preflight failed on the contained credential"; exit 1; }
+          DATABASE_URL="postgres://phew_api_login:ci_runtime_pw@localhost:5432/phewrun"             npm run preflight:db 2>&1 | tee /tmp/preflight-ok.log || true
+          if ! grep -q "0 failures" /tmp/preflight-ok.log; then
+            # Put the failing checks in the annotation. Which check failed is
+            # the entire content of this step's result, and raw logs are not
+            # readable without an authenticated session.
+            msg=$(grep -E '^  FAIL|^FAIL' /tmp/preflight-ok.log | sed 's/%/%25/g; s/\r//g' | head -n 25 | sed ':a;N;$!ba;s/\n/%0A/g')
+            [ -n "$msg" ] || msg=$(tail -n 25 /tmp/preflight-ok.log | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=preflight failed on the contained credential::${msg}"
+            exit 1
+          fi
         working-directory: backend
 
       - name: preflight gate FAILS on the owner credential (negative control)
@@ -489,20 +509,67 @@ jobs:
       # Real validator evidence that DOES exist: the program deployed through
       # the actual BPF loader and the cluster reports it executable. That is one
       # of the required validator items and it is verified above.
+      # ── what `--bpf-program` actually does, stated accurately ───────────
+      #
+      # Correction, recorded rather than quietly changed: `--bpf-program`
+      # PRELOADS the program account into the validator's genesis. It does NOT
+      # go through the upgradeable BPF loader, so the account has no
+      # ProgramData and no upgrade authority, and `solana program show` does
+      # not print the fields the previous version of this step grepped for.
+      # That grep is why this step failed on its first real run.
+      #
+      # This matters beyond a broken assertion: the job's claim to verify
+      # "deployment through the real BPF loader" was overstated for a
+      # --bpf-program load, which is closer to LiteSVM's `add_program` than the
+      # earlier wording admitted. A genuine loader deployment needs
+      # `solana program deploy` with the program's own keypair — which is
+      # blocked by F-10, the declared program ID having no private key.
+      #
+      # What IS verified here, accurately: the account exists, the runtime
+      # considers it executable, and the bytes the cluster holds are identical
+      # to the artifact that was built and hash-gated.
       - name: assert the deployed program is executable and matches the artifact
         run: |
           set -o pipefail
-          solana program show PhewLock11111111111111111111111111111111111             | tee artifacts/phew-deployed.txt
-          grep -qi 'Authority\|ProgramData\|Last Deployed' artifacts/phew-deployed.txt             || { echo "::error::phew_lock is not deployed on the validator"; exit 1; }
+          LOCK=PhewLock11111111111111111111111111111111111
+          emit() { msg=$(sed 's/%/%25/g; s/\r//g' "$2" | tail -n 30 | sed ':a;N;$!ba;s/\n/%0A/g'); echo "::error title=$1::${msg}"; }
+
+          # `solana program show` is informational here and must not gate the
+          # job: it behaves differently for a preloaded (loader-v2) program.
+          solana program show "$LOCK" > artifacts/phew-deployed.txt 2>&1 || true
+          solana account "$LOCK" > artifacts/phew-account.txt 2>&1 || true
+          cat artifacts/phew-deployed.txt artifacts/phew-account.txt
+
+          # The real assertion: the runtime reports the account executable.
+          grep -qi 'Executable: true' artifacts/phew-account.txt || {
+            emit "phew_lock is not executable on the cluster" artifacts/phew-account.txt
+            exit 1
+          }
+
+          # Record which loader owns it, so the evidence says what it is.
+          owner=$(grep -i 'Owner:' artifacts/phew-account.txt | head -1 | awk '{print $2}')
+          echo "phew_lock loader/owner=$owner" | tee -a artifacts/versions.txt
+          case "$owner" in
+            BPFLoaderUpgradeab1e11111111111111111111111)
+              echo "deployment-path=upgradeable-loader" | tee -a artifacts/versions.txt ;;
+            *)
+              echo "deployment-path=preloaded-via-bpf-program (NOT the upgradeable loader)" \
+                | tee -a artifacts/versions.txt
+              echo "::warning::phew_lock was PRELOADED by --bpf-program, not deployed through the upgradeable loader; loader-deployment coverage remains open (see F-10)" ;;
+          esac
+
           # Byte-compare what the cluster holds against what we built.
-          solana program dump PhewLock11111111111111111111111111111111111 .tmp/onchain.so
+          solana program dump "$LOCK" .tmp/onchain.so
           built=$(sha256sum target/deploy/phew_lock.so | cut -d" " -f1)
-          # The loader pads the dumped buffer, so compare the leading bytes.
+          # The dumped buffer is padded, so compare the leading bytes.
           head -c "$(stat -c%s target/deploy/phew_lock.so)" .tmp/onchain.so > .tmp/onchain-trimmed.so
           onchain=$(sha256sum .tmp/onchain-trimmed.so | cut -d" " -f1)
           echo "built=$built"   | tee -a artifacts/versions.txt
           echo "onchain=$onchain" | tee -a artifacts/versions.txt
-          [ "$built" = "$onchain" ]             || { echo "::error::deployed bytes differ from the built artifact"; exit 1; }
+          [ "$built" = "$onchain" ] || {
+            echo "::error title=deployed bytes differ from the built artifact::built=${built}%0Aonchain=${onchain}"
+            exit 1
+          }
 
       # ── the RPC scenario harness ────────────────────────────────────────
       #
