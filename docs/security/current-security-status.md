@@ -3,7 +3,7 @@
 **Phew Run is NOT secure, NOT production-ready and NOT audit-ready.**
 Three blockers, four unsigned owner decisions, zero independent review.
 
-Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`007d117`**
+Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`c8a670f`**
 `main` untouched · no PR · nothing deployed · no migration applied to Supabase
 
 | | |
@@ -19,7 +19,7 @@ Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`007d117`**
 
 | | Level | State |
 |---|---|---|
-| **A** | Windows local execution | ✅ 434 tests |
+| **A** | Windows local execution | ✅ **396** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
 | **B** | Linux CI execution | ✅ at `a7ca0da`; later commits unverified |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
 | **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact |
@@ -52,15 +52,31 @@ for.**
 | LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **82** | ✅ | ⚠️ 76 verified at `a7ca0da`; +6 unverified |
 | validator harness unit | 7 | ✅ | ✅ |
 | validator RPC scenarios | 34 | ❌ cannot run locally | ✅ 34/34 |
-| **Total executed locally** | **434** | **0 failures** | |
+| **Total executed locally (test-runner tests)** | **396** | **0 failures** | |
 
-Plus the preflight credential gate: **23 checks, both directions** —
+**The validator RPC scenarios (34) are NOT in the local total** — they cannot
+run on this host (`OS error 1314`) and are CI-only. 396 + 34 = **430 distinct
+tests**.
+
+Reported **separately**, never added to a test total:
+
+| Category | Count |
+|---|---|
+| SQL assertion lines (`0004` 14, `0006` 8) | 22 |
+| Preflight gate check executions (23 × 2 directions) | 46 |
+
 `phew_api_login` 0 failures; owner 17 failures and `DO NOT DEPLOY`.
+
+> **Correction.** An earlier version of this document claimed **434** locally
+> executed tests. That was an arithmetic error and is retracted. The measured
+> figure is **396**; the intermediate **418** was internally consistent but
+> wrongly counted the 22 SQL assertion lines as tests. Full reconciliation:
+> [`test-inventory.md`](test-inventory.md).
 
 ### 2.2 The CI verification gap, stated plainly
 
-Commits `b4fe531` (R1-b), `cfabdba` (S1-3) and `007d117` (R25) are **pushed but
-not CI-verified by me.** GitHub's unauthenticated API rate limit (60 requests
+Commits `b4fe531` (R1-b), `cfabdba` (S1-3), `007d117` (R25) and `c8a670f`
+(decision docs) are **pushed but not CI-verified by me.** GitHub's unauthenticated API rate limit (60 requests
 per hour) was exhausted while polling, so I could not read the run result.
 
 I am not claiming those commits are green. They are green **locally**. An
@@ -154,7 +170,7 @@ All four: [`owner-decisions.md`](owner-decisions.md).
 | 1 | the audited artifact is the artifact that will be deployed | 🔴 **blocked by F-10** — the single most important prerequisite, unmet |
 | 2 | reproducible build, pinned toolchain, published hash | ✅ |
 | 3 | threat model and invariants written down | ✅ |
-| 4 | a test suite the auditor can run and extend | ✅ 434 executed |
+| 4 | a test suite the auditor can run and extend | ✅ 396 local + 34 CI, 0 failures |
 | 5 | known findings disclosed, not hidden | ✅ |
 | 6 | upgrade-authority model decided | 🔴 documented, **not decided** |
 | 7 | database authorization model executed | ✅ both credential directions |

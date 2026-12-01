@@ -4,7 +4,7 @@
 disagrees about a finding's status, this file is current and the other is
 superseded.
 
-Date: 2026-12-01 · Branch `security/closure-phase` · HEAD `007d117`
+Date: 2026-12-01 · Branch `security/closure-phase` · HEAD `c8a670f`
 Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 
 ## Status vocabulary
