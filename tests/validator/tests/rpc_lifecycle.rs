@@ -281,6 +281,13 @@ fn v8_v9_duplicate_redemption_and_replay_are_different_rejections() {
 
     let ix = c.env.redeem_for(&lock, &c.depositor.pubkey(), 0);
 
+    // The claimant here IS the depositor, so this account still holds the
+    // 500_000 that was never locked. Assert the DELTA, not the balance — the
+    // first version of this test asserted `== 200_000` and failed against a
+    // real validator with left: 700000, right: 200000. The program was correct
+    // (500_000 remaining + 200_000 redeemed); the assertion was wrong.
+    let before = c.env.token_amount(&ata_);
+
     // Build the first attempt and keep its exact bytes for the replay.
     let tx = c
         .env
@@ -288,7 +295,7 @@ fn v8_v9_duplicate_redemption_and_replay_are_different_rejections() {
         .expect("build");
     let first = c.env.submit(&tx).expect("first redeem lands");
     assert!(first.succeeded(), "{:?}", first.err);
-    assert_eq!(c.env.token_amount(&ata_), 200_000);
+    assert_eq!(c.env.token_amount(&ata_), before + 200_000);
 
     // ── v8: REPLAY — byte-identical transaction, same blockhash ───────────
     // The real banking stage must dedupe this. It proves nothing about the
@@ -324,7 +331,7 @@ fn v8_v9_duplicate_redemption_and_replay_are_different_rejections() {
     );
 
     // The payout happened exactly once.
-    assert_eq!(c.env.token_amount(&ata_), 200_000, "paid exactly once");
+    assert_eq!(c.env.token_amount(&ata_), before + 200_000, "paid exactly once");
     assert_eq!(c.env.token_amount(&lock.vault), 0);
     assert_eq!(c.env.position(&lock.position).redeemed_amount, 200_000);
 }

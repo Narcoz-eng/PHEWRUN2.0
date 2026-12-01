@@ -13,6 +13,18 @@
 **/*secret*.json
 **/*credential*
 
+# The rule above is deliberately broad, and it silently swallowed a security
+# TOOL because the filename contains "credential": the deployment preflight
+# gate was never committed, `git add -A` said nothing, and CI failed with
+# MODULE_NOT_FOUND on a file that existed on the developer's disk. The local
+# evidence it produced was real but not reproducible from a clean clone.
+#
+# Negated explicitly rather than by renaming the file, so the broad secret rule
+# keeps its reach and the script keeps its descriptive name. Anything added
+# here must be a file that CONTAINS NO SECRET — this one takes its connection
+# string from the environment and prints it redacted.
+!backend/scripts/preflight-runtime-credential.mjs
+
 # ─── build output ──────────────────────────────────────────────────────────
 target/
 **/target/
