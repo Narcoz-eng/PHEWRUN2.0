@@ -23,6 +23,24 @@ env:
   ANCHOR_VERSION: "0.31.2"
   MPL_CORE_ID: "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"
 
+  # Load-bearing. Cargo colourises its output on GitHub Actions, so
+  # `     Running tests/foo.rs` is actually
+  # `ESC[1mESC[92m     RunningESC[0m tests/foo.rs` on the wire. Every
+  # grep-based suite-accounting guard that matches "Running tests/" then fails
+  # to match, and reports that all eight test binaries "did not run at all"
+  # while they were in fact building, running and passing.
+  #
+  # That is a FALSE NEGATIVE — the safe direction, but it blocked CI and, worse,
+  # it was initially reported as "the LiteSVM suite does not build on Linux",
+  # which was wrong.
+  #
+  # This is the SECOND time terminal formatting has defeated a grep-based gate
+  # in this project: `scripts/check-sbf.sh` first passed its own negative test
+  # because CRLF in the Windows toolchain's output made every `grep -F` symbol
+  # lookup miss (remaining-risks.md §3). The guards strip ANSI defensively as
+  # well, so this variable is defence in depth and not the only fix.
+  CARGO_TERM_COLOR: never
+
 jobs:
   # ── pure TypeScript: domain + ingest. No external services needed. ──────
   backend-unit:
@@ -160,7 +178,10 @@ jobs:
         working-directory: tests/integration
         run: |
           set -o pipefail
-          cargo test -- --nocapture 2>&1 | tee /tmp/it.log || true
+          cargo test -- --nocapture 2>&1 | tee /tmp/it.raw.log || true
+          # Strip ANSI before ANY grep. See CARGO_TERM_COLOR in the workflow
+          # env for why this is not optional.
+          sed -r 's/\x1b\[[0-9;]*[A-Za-z]//g' /tmp/it.raw.log > /tmp/it.log
           echo "--- suite accounting ---"
           fail=0
 
@@ -374,14 +395,28 @@ jobs:
       - name: preflight gate PASSES on the runtime credential
         run: |
           set -o pipefail
+          # GitHub runs `run:` under `bash -e`, so ANY failing command aborts
+          # the step immediately — including the ALTER ROLE below, which would
+          # produce a bare "exit code 1" with no indication of which command
+          # died. That is exactly what happened on the first two runs. This
+          # trap makes every early exit self-describing.
+          exec > >(tee /tmp/step-preflight.log) 2>&1
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then
+                  m=$(tail -n 25 /tmp/step-preflight.log | sed "s/%/%25/g; s/\r//g" | sed ":a;N;\$!ba;s/\n/%0A/g");
+                  echo "::error title=preflight PASS-direction step aborted (exit $rc)::${m}";
+                fi' EXIT
           psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"             -c "ALTER ROLE phew_api_login WITH PASSWORD 'ci_runtime_pw'"
           DATABASE_URL="postgres://phew_api_login:ci_runtime_pw@localhost:5432/phewrun"             npm run preflight:db 2>&1 | tee /tmp/preflight-ok.log || true
           if ! grep -q "0 failures" /tmp/preflight-ok.log; then
-            # Put the failing checks in the annotation. Which check failed is
-            # the entire content of this step's result, and raw logs are not
-            # readable without an authenticated session.
-            msg=$(grep -E '^  FAIL|^FAIL' /tmp/preflight-ok.log | sed 's/%/%25/g; s/\r//g' | head -n 25 | sed ':a;N;$!ba;s/\n/%0A/g')
-            [ -n "$msg" ] || msg=$(tail -n 25 /tmp/preflight-ok.log | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            # Name the exact failing check IDs in the annotation. Which check
+            # failed is the entire content of this step's result, and raw logs
+            # are not readable without an authenticated GitHub session.
+            ids=$(grep -E '^FAILED IDS:' /tmp/preflight-ok.log || true)
+            detail=$(sed -n '/^FAILED CHECKS/,$p' /tmp/preflight-ok.log | head -n 30)
+            msg=$(printf '%s\n%s' "$ids" "$detail" \
+                    | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            [ -n "$ids$detail" ] || msg=$(tail -n 25 /tmp/preflight-ok.log \
+                    | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=preflight failed on the contained credential::${msg}"
             exit 1
           fi
@@ -600,8 +635,23 @@ jobs:
           PHEW_RPC_URL: http://127.0.0.1:8899
         run: |
           set -o pipefail
+          rc=0
           cargo test --locked -- --test-threads=1 --nocapture 2>&1 \
-            | tee ../../artifacts/validator-scenarios.log
+            | tee ../../artifacts/validator-scenarios.raw.log || rc=$?
+          sed -r 's/\x1b\[[0-9;]*[A-Za-z]//g' ../../artifacts/validator-scenarios.raw.log \
+            > ../../artifacts/validator-scenarios.log
+          if [ "$rc" -ne 0 ]; then
+            # Put the failing test names and the panic in the annotation. A
+            # bare "exit code 101" tells a reader nothing and raw job logs
+            # require an authenticated GitHub session.
+            names=$(grep -E '^(test .* FAILED|failures:|    [a-z0-9_]+$)' \
+                      ../../artifacts/validator-scenarios.log | head -n 20)
+            tail40=$(tail -n 40 ../../artifacts/validator-scenarios.log)
+            msg=$(printf '%s\n--- tail ---\n%s' "$names" "$tail40" \
+                    | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=RPC scenario harness failed (exit ${rc})::${msg}"
+            exit "$rc"
+          fi
 
       # Suite accounting, for the same reason the LiteSVM job has one: a suite
       # that silently runs zero tests is worse than no suite. Every binary must
