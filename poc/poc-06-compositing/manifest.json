@@ -1,0 +1,251 @@
+{
+  "schema_version": 1,
+  "collection_version": 1,
+  "_note": "PoC-6. All geometry is INTEGER MILLIONTHS of the canvas (1000000 = full width), for the same reason rarity uses integer basis points: floats do not hash reproducibly. Asset-local coordinates (origin, origin_from, origin_to) are millionths of that ASSET's own pixel dimensions.",
+  "canvas": { "units": 1000000, "render_px": 1024 },
+
+  "archetypes": {
+    "round": {
+      "_note": "Baseline. Medium head, level eye line.",
+      "body_asset": "assets/body_round.png",
+      "masks": { "behind_body": "assets/mask_behind_body_round.png" },
+      "anchors": {
+        "head_top": { "x": 500000, "y": 200000 },
+        "eye_l":    { "x": 400000, "y": 380000 },
+        "eye_r":    { "x": 600000, "y": 380000 },
+        "mouth":    { "x": 500000, "y": 470000 },
+        "neck":     { "x": 500000, "y": 560000 },
+        "shoulder_l": { "x": 372000, "y": 640000 },
+        "shoulder_r": { "x": 628000, "y": 640000 },
+        "hand_r":   { "x": 720000, "y": 820000 },
+        "tail_base": { "x": 500000, "y": 700000 }
+      },
+      "refs": { "head_width": 200000, "shoulder_span": 256000 }
+    },
+
+    "tall": {
+      "_note": "NARROWER and TALLER head. A hat correct on 'round' must stay correct here with no per-archetype tuning.",
+      "body_asset": "assets/body_tall.png",
+      "masks": { "behind_body": "assets/mask_behind_body_tall.png" },
+      "anchors": {
+        "head_top": { "x": 500000, "y": 130000 },
+        "eye_l":    { "x": 420000, "y": 330000 },
+        "eye_r":    { "x": 580000, "y": 330000 },
+        "mouth":    { "x": 500000, "y": 430000 },
+        "neck":     { "x": 500000, "y": 520000 },
+        "shoulder_l": { "x": 385000, "y": 610000 },
+        "shoulder_r": { "x": 615000, "y": 610000 },
+        "hand_r":   { "x": 710000, "y": 800000 }
+      },
+      "refs": { "head_width": 160000, "shoulder_span": 230000 }
+    },
+
+    "wide": {
+      "_note": "WIDEST head AND a deliberately TILTED eye line (eye_l y != eye_r y), so span binding must solve rotation, not only scale.",
+      "body_asset": "assets/body_wide.png",
+      "masks": { "behind_body": "assets/mask_behind_body_wide.png" },
+      "anchors": {
+        "head_top": { "x": 500000, "y": 240000 },
+        "eye_l":    { "x": 360000, "y": 402000 },
+        "eye_r":    { "x": 640000, "y": 428000 },
+        "mouth":    { "x": 500000, "y": 510000 },
+        "neck":     { "x": 500000, "y": 600000 },
+        "shoulder_l": { "x": 350000, "y": 670000 },
+        "shoulder_r": { "x": 650000, "y": 670000 },
+        "hand_r":   { "x": 740000, "y": 850000 }
+      },
+      "refs": { "head_width": 280000, "shoulder_span": 300000 }
+    }
+  },
+
+  "traits": [
+    {
+      "id": "bg_plain",
+      "category": "background",
+      "asset": "assets/bg_plain.png",
+      "layer": 10,
+      "bind": { "mode": "canvas" },
+      "archetypes": ["round", "tall", "wide"]
+    },
+    {
+      "id": "bg_rays",
+      "category": "background",
+      "asset": "assets/bg_rays.png",
+      "layer": 10,
+      "bind": { "mode": "canvas" },
+      "archetypes": ["round", "tall", "wide"]
+    },
+
+    {
+      "id": "hair_long",
+      "category": "hair",
+      "asset": "assets/hair_long.png",
+      "layer": 20,
+      "_note": "Drawn as one whole object and split by the body it attaches to. Layer index alone cannot express 'behind the body but in front of the neck'.",
+      "bind": { "mode": "single", "anchor": "head_top", "origin": { "x": 500000, "y": 180000 } },
+      "fit": { "mode": "ref_width", "ref": "head_width", "factor": 1450000 },
+      "occlusion": { "behind": ["body"] },
+      "archetypes": ["round", "tall", "wide"]
+    },
+
+    {
+      "id": "eyes_round",
+      "category": "eyes",
+      "asset": "assets/eyes_round.png",
+      "layer": 50,
+      "_note": "SPAN binding. Eyes must sit on both eye anchors, so scale and rotation are solved from the segment rather than authored.",
+      "bind": {
+        "mode": "span", "from": "eye_l", "to": "eye_r",
+        "origin_from": { "x": 180000, "y": 500000 },
+        "origin_to":   { "x": 820000, "y": 500000 }
+      },
+      "archetypes": ["round", "tall", "wide"]
+    },
+    {
+      "id": "eyes_wide",
+      "category": "eyes",
+      "asset": "assets/eyes_wide.png",
+      "layer": 50,
+      "bind": {
+        "mode": "span", "from": "eye_l", "to": "eye_r",
+        "origin_from": { "x": 160000, "y": 520000 },
+        "origin_to":   { "x": 840000, "y": 520000 }
+      },
+      "archetypes": ["round", "tall", "wide"]
+    },
+
+    {
+      "id": "glasses_round",
+      "category": "glasses",
+      "asset": "assets/glasses_round.png",
+      "layer": 55,
+      "_note": "The sharpest test in the set: one asset must fit a 160000-wide head and a 280000-wide tilted one.",
+      "bind": {
+        "mode": "span", "from": "eye_l", "to": "eye_r",
+        "origin_from": { "x": 200000, "y": 500000 },
+        "origin_to":   { "x": 800000, "y": 500000 }
+      },
+      "excludes": [["glasses", ["glasses_visor"]]],
+      "archetypes": ["round", "tall", "wide"]
+    },
+    {
+      "id": "glasses_visor",
+      "category": "glasses",
+      "asset": "assets/glasses_visor.png",
+      "layer": 55,
+      "bind": {
+        "mode": "span", "from": "eye_l", "to": "eye_r",
+        "origin_from": { "x": 120000, "y": 480000 },
+        "origin_to":   { "x": 880000, "y": 480000 }
+      },
+      "archetypes": ["round", "tall", "wide"]
+    },
+
+    {
+      "id": "hat_top",
+      "category": "headwear",
+      "asset": "assets/hat_top.png",
+      "layer": 60,
+      "_note": "Tall crown. Origin is the centre of the brim.",
+      "bind": { "mode": "single", "anchor": "head_top", "origin": { "x": 500000, "y": 880000 } },
+      "fit": { "mode": "ref_width", "ref": "head_width", "factor": 1240000 },
+      "excludes": [["headwear", ["hat_halo"]]],
+      "archetypes": ["round", "tall", "wide"]
+    },
+    {
+      "id": "hat_wide",
+      "category": "headwear",
+      "asset": "assets/hat_wide.png",
+      "layer": 60,
+      "_note": "Brim deliberately WIDER than the head, to prove fit is relative to a reference length and not to the asset.",
+      "bind": { "mode": "single", "anchor": "head_top", "origin": { "x": 500000, "y": 760000 } },
+      "fit": { "mode": "ref_width", "ref": "head_width", "factor": 1850000 },
+      "archetypes": ["round", "tall", "wide"]
+    },
+    {
+      "id": "hat_halo",
+      "category": "headwear",
+      "asset": "assets/hat_halo.png",
+      "layer": 60,
+      "_note": "Occupies the crown, so it is declared mutually exclusive with hat_top.",
+      "bind": { "mode": "single", "anchor": "head_top", "origin": { "x": 500000, "y": 700000 } },
+      "fit": { "mode": "ref_width", "ref": "head_width", "factor": 1100000 },
+      "excludes": [["headwear", ["hat_top"]]],
+      "archetypes": ["round", "tall", "wide"]
+    },
+
+    {
+      "id": "clothing_tee",
+      "category": "clothing",
+      "asset": "assets/clothing_tee.png",
+      "layer": 40,
+      "bind": { "mode": "single", "anchor": "neck", "origin": { "x": 500000, "y": 60000 } },
+      "fit": { "mode": "ref_width", "ref": "shoulder_span", "factor": 1300000 },
+      "archetypes": ["round", "tall", "wide"]
+    },
+    {
+      "id": "necklace",
+      "category": "accessory",
+      "asset": "assets/necklace.png",
+      "layer": 45,
+      "_note": "Second span case, on a different anchor pair.",
+      "bind": {
+        "mode": "span", "from": "shoulder_l", "to": "shoulder_r",
+        "origin_from": { "x": 140000, "y": 300000 },
+        "origin_to":   { "x": 860000, "y": 300000 }
+      },
+      "archetypes": ["round", "tall", "wide"]
+    },
+    {
+      "id": "orb_hand",
+      "category": "accessory",
+      "asset": "assets/orb_hand.png",
+      "layer": 70,
+      "bind": { "mode": "single", "anchor": "hand_r", "origin": { "x": 500000, "y": 500000 } },
+      "fit": { "mode": "ref_width", "ref": "head_width", "factor": 420000 },
+      "archetypes": ["round", "tall", "wide"]
+    },
+
+    {
+      "id": "tail_curl",
+      "category": "tail",
+      "asset": "assets/tail_curl.png",
+      "layer": 30,
+      "_note": "INTENTIONALLY INCOMPATIBLE with 'tall' and 'wide': it binds tail_base, which only 'round' publishes. The anchor-coverage validator must catch a manifest that lists it for an archetype without that anchor.",
+      "bind": { "mode": "single", "anchor": "tail_base", "origin": { "x": 500000, "y": 100000 } },
+      "fit": { "mode": "ref_width", "ref": "head_width", "factor": 900000 },
+      "archetypes": ["round"]
+    },
+
+    {
+      "id": "hat_top_ABSOLUTE_BROKEN",
+      "category": "headwear",
+      "asset": "assets/hat_top.png",
+      "layer": 60,
+      "_note": "THE NEGATIVE CONTROL. Same asset as hat_top, placed with a hardcoded absolute canvas position - which is exactly what poc-05's art.py did. It must FAIL the alignment-invariance validator across archetypes. If it ever passes, the validator has no teeth.",
+      "bind": { "mode": "absolute", "at": { "x": 500000, "y": 200000 }, "origin": { "x": 500000, "y": 880000 } },
+      "fit": { "mode": "fixed_width", "width": 248000 },
+      "archetypes": ["round", "tall", "wide"],
+      "negative_control": true
+    }
+  ],
+
+  "incompatible_examples": [
+    {
+      "_note": "Declared geometric exclusion: both occupy the crown.",
+      "kind": "mutual_exclusion",
+      "traits": ["hat_top", "hat_halo"]
+    },
+    {
+      "_note": "Declared category exclusion.",
+      "kind": "mutual_exclusion",
+      "traits": ["glasses_round", "glasses_visor"]
+    },
+    {
+      "_note": "Anchor requirement unmet: tail_curl needs tail_base, which 'tall' does not publish.",
+      "kind": "missing_anchor",
+      "trait": "tail_curl",
+      "archetype": "tall"
+    }
+  ]
+}

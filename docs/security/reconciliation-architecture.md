@@ -188,7 +188,200 @@ architecture document is a change the owner should see rather than find.
 
 ---
 
-## 5. Status
+## 5. Operational resolution path
+
+**Detection without a resolution process is incomplete.** §2 establishes that
+the reconciler must *not* auto-repair a financial divergence. That decision is
+only defensible if there is a defined, authorized path by which such a
+divergence actually gets resolved — otherwise "alert only" means "alert
+forever".
+
+> **Status: `DESIGNED, NOT IMPLEMENTED`.** The classification and the refusal
+> are implemented and tested. Everything in this section is a procedure, and
+> none of it is wired to a pager, a ticket system or a credential, because
+> none of those exist yet (O-2d). It is written now so the gap is a known
+> missing implementation rather than an undefined one.
+
+### 5.1 A clarification to §2, stated rather than buried
+
+§2 rejected "delete and re-insert" because it destroys `created_slot`,
+`first_sig` and the audit trail. That objection is about doing it
+**automatically, from a background job, with no record**. It is not an
+objection to the operation itself.
+
+The authorized resolution below *does* re-derive the row — but it snapshots the
+wrong row into immutable history first, requires two-person authorization, and
+produces closure evidence. The distinction is between an unattended write and
+an audited correction, not between two SQL statements.
+
+### 5.2 Severity, ownership and response time
+
+| Class | Severity | Owner | Acknowledge | Resolve |
+|---|---|---|---|---|
+| `VAULT_SHORTFALL`, `VAULT_MISSING`, `VAULT_NOT_DRAINED` | **SEV-1** | on-call protocol engineer, escalate to the security owner immediately | **15 min** | no fixed target — see 5.6 |
+| `CHAIN_SELF_INCONSISTENT` | **SEV-1** | same | 15 min | same |
+| `TERMS_MISMATCH`, `PRINCIPAL_MISMATCH` (the F-11 class) | **SEV-2** | on-call backend engineer; indexer owner informed | **1 h** | 5 business days |
+| `STATUS_MISMATCH` beyond tolerance, `PHANTOM_IN_INDEX` | SEV-2 | on-call backend engineer | 1 h | 5 business days |
+| `DUPLICATE_IN_INDEX`, `UNDECODABLE` | SEV-3 | indexer owner | 1 business day | 10 business days |
+| `OWNER_MISMATCH` (non-stale) | SEV-3 | indexer owner | 1 business day | 10 business days |
+| `STALE_PROJECTION` | none | — | not alerted | auto-repaired |
+
+**Why SEV-1 and SEV-2 differ in kind, not just degree.** A SEV-2 means *our
+database is wrong*: the user's money is safe, the display is lying. A SEV-1
+means *the chain is wrong*: the display may be perfectly accurate and the money
+is not there. Those need different people and different first actions, which is
+why they are not one "critical" bucket.
+
+### 5.3 Escalation
+
+| Condition | Escalates to |
+|---|---|
+| SEV-1 unacknowledged after 15 min | security owner, then the upgrade-authority signer set |
+| SEV-1 affecting more than one position | treat as a protocol incident: `set_creation_paused(true)` is the first action (it is deliberately not timelocked — see `upgrade-authority-policy.md` §7) |
+| SEV-2 unresolved after 5 business days | engineering lead; the finding is added to the risk register rather than left open in a queue |
+| The same position alerts in 3 consecutive runs with no acknowledgement | auto-escalate one level |
+| Alert volume exceeds 10 positions in one run | **stop the indexer.** A systemic divergence is an indexer defect, and letting it keep writing makes the blast radius grow while the queue is triaged |
+
+### 5.4 Investigation
+
+The first question is always *which side is wrong*, and it is answerable
+without guessing because the chain is independently readable.
+
+```
+1. Re-read the position, vault and Core asset accounts directly
+   (solana account / getAccountInfo), at `finalized`.
+   -> rules out a transient RPC read and a decode bug in the reconciler.
+
+2. Does the chain record satisfy the program's own invariants?
+      NO  -> SEV-1. Program defect or decode defect. Go to 5.6.
+      YES -> the database is wrong. Continue.
+
+3. Replay the position's chain_events in slot order through the pure
+   projector (`projectPosition`) and compare the result with the stored row.
+      differs -> the APPLY layer is wrong (a write that bypassed the projector,
+                 or a guard that did not fire).
+      agrees  -> the EVENTS are wrong: a decoder bug, a missed instruction
+                 variant, or a truncated backfill. Check `slot_gaps`.
+
+4. Determine the blast radius: how many other positions share the same
+   decoder path, event kind, or backfill window? Query by `updated_slot`
+   range and by `token_program`.
+```
+
+Step 3 is the reason the projector is a pure function with no database access:
+it can be replayed against historical events to reproduce exactly what the
+indexer decided, which makes "is the apply layer or the decoder at fault" a
+mechanical question.
+
+### 5.5 Authorized resolution — the F-11 class
+
+For `TERMS_MISMATCH` / `PRINCIPAL_MISMATCH`, once investigation has established
+the chain is correct and the row is wrong:
+
+**Preconditions, all required**
+
+| # | Precondition |
+|---|---|
+| 1 | The chain record has been confirmed self-consistent at `finalized` |
+| 2 | The **root cause in the indexer is identified**, and a fix is merged or an explicit decision is recorded not to fix it |
+| 3 | Blast radius is known — every affected position is enumerated, not just the one that alerted |
+| 4 | **Two-person authorization**: the investigating engineer plus the security owner. Recorded, not verbal |
+| 5 | The correction runs under the **migration-owner credential**, never the reconciler's and never the API's. The reconciler's inability to do this is the control, and borrowing a stronger credential for the job is the point, not a workaround |
+
+**Procedure**
+
+```sql
+BEGIN;
+  -- 1. Snapshot the wrong row into immutable history FIRST. This is what
+  --    makes the operation an audited correction rather than a quiet rewrite.
+  INSERT INTO audit_log (actor, action, target, before, after)
+  VALUES ('ops:<engineer>', 'position_correction', :position_pda,
+          to_jsonb((SELECT p FROM positions p WHERE position_pda = :position_pda)),
+          :chain_derived_row);
+
+  -- 2. Re-derive from chain. created_slot and first_sig are taken from the
+  --    position's EARLIEST chain_event, not invented and not carried over
+  --    from the corrupt row.
+  DELETE FROM positions WHERE position_pda = :position_pda;
+  INSERT INTO positions (...) VALUES (...);   -- values from the chain account
+COMMIT;
+```
+
+The `DELETE` is permitted here and refused to the reconciler because this
+transaction (a) records the prior state in an append-only ledger, (b) runs
+under a credential the request path and the reconciler do not hold, and
+(c) has two named authorizers. None of those can be arranged by a cron job.
+
+**Afterwards**
+
+1. Run a scoped reconciliation over every position in the blast radius.
+2. Run a full sweep.
+3. Confirm the alert does not recur on the next scheduled run.
+
+### 5.6 Authorized resolution — the SEV-1 custody class
+
+There is no database procedure, because the database is not wrong. The
+procedure is an incident response:
+
+1. `set_creation_paused(true)` — stops exposure growing. No timelock.
+2. Enumerate every affected position and the total shortfall.
+3. Determine the mechanism. The known paths are a transfer fee re-priced after
+   the lock (R-06, closed), a frozen vault (T-1b, closed) and a permanent
+   delegate (rejected at lock). **A SEV-1 here means a path not on that list**,
+   which is a finding about the program.
+4. Disclose to affected holders with specific guidance. Holders of *unlocked*
+   positions can always redeem and nobody can stop them, so telling them to do
+   so is a real mitigation rather than advice to wait.
+5. Remediation requires a program upgrade and therefore the upgrade authority,
+   the timelock and the §5 process in `upgrade-authority-policy.md`.
+
+**Honest limitation:** if the shortfall is already realised, no process
+recovers the tokens. The protocol holds no insurance fund and has no claw-back
+capability — by design, since a claw-back capability is a seizure capability.
+This is a risk acceptance, and it belongs with the owner rather than inside an
+engineering runbook.
+
+### 5.7 Closure evidence
+
+A finding is closed only with all of:
+
+| # | Evidence |
+|---|---|
+| 1 | An `audit_log` row for the correction, with `before` and `after` |
+| 2 | A `reconciliation_runs` row showing **zero** divergences for the affected positions after the correction |
+| 3 | The indexer root cause: a merged fix with a **regression test**, or a recorded decision not to fix |
+| 4 | The blast-radius enumeration, with every member confirmed corrected |
+| 5 | Two named authorizers |
+| 6 | For SEV-1: an incident write-up, and a new entry in `risk-register.md` if the mechanism was previously unknown |
+
+Criterion 3 is the one that prevents the reconciler from becoming a permanent
+cleanup crew for a defect nobody fixes. **Drift is an alarm, not a feature** —
+the metric to watch is not "drift repaired" trending down, it is "drift
+repaired" being flatly zero.
+
+### 5.8 Preventing an alert from repeating forever
+
+This is the F-14 failure mode generalised from the repair path to the alert
+path, and it needs its own state because an `ALERT_ONLY` finding has no repair
+to make it stop.
+
+| Requirement | Design |
+|---|---|
+| A finding has identity | stable key `(position_pda, code, field)` so the same divergence is recognised across runs rather than re-reported as new |
+| A finding has state | `OPEN → ACKNOWLEDGED → RESOLVED`, in a table, not in a log line |
+| An acknowledged finding does not re-page | still counted in every run's totals, so it cannot be forgotten, but it pages once |
+| A resolved finding that recurs **re-opens and escalates** | recurrence after a correction means the fix did not work |
+| Every run records its full finding set | including unchanged ones, so "still open" is visible without reading history |
+
+**Not implemented.** `reconciliation_runs.details` currently holds the full
+divergence list per run, which is the raw material but not the state machine.
+Tracked as roadmap **S1-3**; without it, a single unfixable position would page
+on-call on every sweep and the alert would be muted by a human, which is the
+worst possible outcome of a correct detector.
+
+---
+
+## 6. Status
 
 | Item | Status |
 |---|---|
@@ -199,5 +392,8 @@ architecture document is a change the owner should see rather than find.
 | Stale/conflicting event handling | ✅ `IMPLEMENTED` · `TESTED LOCALLY` |
 | Immutable audit history | ✅ `IMPLEMENTED` |
 | `architecture/07` amended in place | ❌ **S1-6, not done** |
-| Runner, scheduler, escalation | ❌ `DESIGNED, NOT IMPLEMENTED` (O-2a, O-2d) |
+| Operational resolution path defined (§5) | ✅ `DESIGNED, NOT IMPLEMENTED` |
+| Severity, ownership, escalation, investigation, authorized correction, closure evidence | ✅ §5.2–5.7 |
+| Finding state machine, so an ALERT_ONLY finding cannot page forever | ❌ **S1-3, not implemented** — the single most important gap in §5 |
+| Runner, scheduler, pager integration | ❌ `DESIGNED, NOT IMPLEMENTED` (O-2a, O-2d) |
 | Financial integrity constraint weakened to achieve any of this | ❌ **none** |

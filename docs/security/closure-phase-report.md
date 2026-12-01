@@ -27,8 +27,8 @@ Used exactly as the brief defines them. Nothing is promoted without evidence.
 | **IMPLEMENTED** | upgrade-authority policy; reconciliation service; runtime-credential preflight gate; RPC validator harness; Token-2022 policy analysis; CI wiring |
 | **COMPILED** | `cargo build-sbf` exit 0, artifact gate PASS; `tsc --noEmit` exit 0; 8 LiteSVM binaries; 5 validator-harness binaries, 0 warnings |
 | **LOCALLY EXECUTED** | **344 unique tests, 344 executions, 0 failures** on this Windows host (§5) |
-| **EXECUTED ON LINUX** | **4 of 6 CI jobs green at `8224595`**, incl. all 8 LiteSVM binaries; 158 backend unit tests. §6.2 |
-| **EXECUTED AGAINST A REAL VALIDATOR** | **`rpc_concurrency` 3/3, `rpc_lifecycle` 6/7, CU measured** at `8224595`. §6.3, §7. **Genuine loader deployment is NOT included and remains blocked by F-10.** |
+| **EXECUTED ON LINUX** | **all 6 CI jobs green at `a7ca0da`**, 92/92 steps. §6.5 |
+| **EXECUTED AGAINST A REAL VALIDATOR** | **all 34 RPC scenarios + 7 harness unit tests passed** at `a7ca0da`, against a **genesis-preloaded** program. CU measured. §6.5, §7. **Genuine upgradeable-loader deployment is NOT included and remains `BLOCKED` by F-10 (V-1).** |
 | **INDEPENDENTLY AUDITED** | **nothing** |
 
 ---
@@ -315,9 +315,75 @@ Both are recorded rather than quietly fixed, because the second one is the more
 instructive: a test that encodes an incidental fixture detail as an invariant
 will fail in a new environment and look like a product bug.
 
-### 6.5 Run 8 — confirmation
+### 6.5 Run 8 — all six jobs green
 
-<!-- RUN8 -->
+**Commit `a7ca0dad28c1266d3ea2724ae453f9e0f267ee33`** · run #8 ·
+conclusion **success** · 92 of 92 steps.
+
+| Job | Result | Steps | Duration |
+|---|---|---|---|
+| `backend-unit` | ✅ success | 10/10 | 11s |
+| `program` | ✅ success | 12/12 | 55s |
+| `program-runtime` | ✅ success | 10/10 | 212s |
+| `database` | ✅ success | 30/30 | 31s |
+| `audit` | ✅ success | 11/11 | 148s |
+| `validator` | ✅ success | 19/19 | 380s |
+
+**What `validator` passing actually certifies.** The job contains a
+suite-accounting guard that requires all five scenario binaries to appear in
+the log *and* at least 41 tests to have passed with zero failures. The job
+passed, therefore **all 34 RPC scenario tests and all 7 harness unit tests ran
+and passed against a real validator** — including `rpc_token2022`,
+`rpc_adversarial` and `rpc_compute`, which had not completed in run 7.
+
+**What `database` passing certifies.** 30 of 30 steps, which includes the 13
+reconciliation tests against `postgres:16`, the preflight gate in **both**
+directions, and the "preflight left no damage behind" assertion — the last of
+which runs against the *owner* credential, where every destructive probe
+actually succeeds. That is the independent CI verification of F-12.
+
+**Correction to §6.3.** That section was written from run 7 and said
+`rpc_token2022`, `rpc_adversarial` and `rpc_compute` "did not complete". True
+of run 7; **not true of run 8.** They completed and passed.
+
+#### 6.5.1 A limitation of this evidence, stated plainly
+
+I can read CI **annotations** without authentication; I cannot read raw job
+logs or download artifacts without an authenticated GitHub session, which I do
+not have and did not take from the stored git credential.
+
+Consequence: the pass/fail of all 34 scenarios is established by the guard, but
+**the Token-2022 and adversarial compute-unit figures from run 8 are in
+`artifacts/compute-units.txt`, which I cannot read.** The legacy SPL figures in
+§7 come from a run-7 annotation and are quoted; the Token-2022 figures are
+**not quoted, because I have not seen them.**
+
+Fixed forward rather than worked around: the compute step now also writes to
+`$GITHUB_STEP_SUMMARY` and emits a `::notice::` annotation, so the numbers are
+readable without credentials from the next run on. Evidence nobody can read
+without credentials is evidence that gets taken on trust instead.
+
+### 6.6 Remaining real-validator gaps — explicit
+
+Listed rather than summarised, because "the validator suite is green" would
+otherwise read as broader than it is.
+
+| # | Gap | Status |
+|---|---|---|
+| **V-1** | **Genuine upgradeable-loader deployment.** `solana program deploy`, `ProgramData` creation, upgrade-authority verification, an upgrade, an authority transfer. | 🔴 **`BLOCKED` by F-10.** Not attempted, not claimed. The harness runs against a **genesis preload**, which is a different thing. |
+| **V-2** | **`BaseAssetV1` against real plugin-bearing Metaplex Core assets (R1).** The harness creates plugin-free assets only. R1 — the oldest open Critical — asks what happens when a Core asset *carries plugins*, because that is the code path that decides who owns a position. | 🔴 **not executed.** Unchanged since M1. |
+| **V-3** | **Token-2022 compute units.** Measured in run 8 but unread (§6.5.1). Token-2022 walks mint TLV entries and is expected to cost more than the legacy path. | ⚠️ measured, **unquoted** |
+| **V-4** | **Adversarial scenario compute cost.** Rejection paths run validation before refusing; if validation alone approached the budget, a legitimate lock on a heavier mint could fail. | ⚠️ measured, **unquoted** |
+| **V-5** | **CU distribution, not single samples.** `create_token_lock` varies with `init_if_needed` on the vault (first vs. subsequent) and with mint extension count. One sample each. | ❌ not characterised |
+| **V-6** | **Loaded-cluster behaviour.** No measurement under contention or with priority fees. | ❌ not attempted |
+| **V-7** | **Account-level Token-2022 extensions (O-14).** `validate_mint` reads *mint* extensions only. | ❌ not inspected |
+| **V-8** | **`ConfidentialTransferMint` acceptance (B-5).** Rejection is proven; constructing a working confidential mint needs ElGamal setup that does not exist. | ❌ not built |
+| **V-9** | **`finalize_nft` Core-side effects (O-15).** Proven permissionless and idempotent on a real validator; the burn / attribute flip is still event-only and therefore has no lifecycle to test. | ❌ not implemented |
+| **V-10** | **Multi-validator / fork behaviour.** A single-node test validator has no leader changes, no forks and no reorgs. | ❌ out of scope for a test validator |
+
+**V-1 and V-2 are the two that matter for the audit.** V-1 is blocked on an
+owner decision; V-2 is blocked on nothing and is the oldest open Critical in
+the project.
 
 ---
 
@@ -465,8 +531,8 @@ Assessed against the brief's eight criteria. Marked honestly.
 | # | Criterion | Status |
 |---|---|---|
 | 1 | Upgrade authority policy decided and documented | ⚠️ **documented, NOT decided.** Six decisions remain with the project; `--final` deliberately not taken. |
-| 2 | CI has actually executed successfully | ⚠️ **partially.** CI executed; 4 of 6 jobs green at `8224595`, the other two failing on defects of mine that are now fixed (§6.4). Confirmation in §6.5. |
-| 3 | The real validator lifecycle tests have executed | ⚠️ **partially.** 9 of 10 scenario tests in `rpc_lifecycle`+`rpc_concurrency` passed against a real cluster. `rpc_token2022`, `rpc_adversarial` and `rpc_compute` did not complete in that run. **Genuine loader deployment: `BLOCKED` by F-10.** |
+| 2 | CI has actually executed successfully | ✅ **yes.** All 6 jobs green, 92/92 steps, commit `a7ca0da` (§6.5). |
+| 3 | The real validator lifecycle tests have executed | ⚠️ **substantially.** All 34 RPC scenarios passed against a real validator. But **against a genesis preload, not a loader deployment** — V-1 is `BLOCKED` by F-10 — and **R1 (plugin-bearing Core assets) is still not executed** (V-2). See §6.6. |
 | 4 | Compute units have been measured | ✅ **yes** for the legacy SPL path: create 86,845 / redeem 24,680 / finalize 3,568 CU, from the cluster's own metering. Token-2022 not yet measured (§7.2). |
 | 5 | Runtime database credentials verified | ✅ **yes**, 23 checks in both directions, on a real cluster, plus CI. |
 | 6 | Reconciliation implemented and tested | ⚠️ **partially.** Comparison core and store implemented and executed (60 tests). No runner, no scheduler, no escalation (O-2a, O-2d). |

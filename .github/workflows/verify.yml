@@ -450,6 +450,39 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # ── security tooling must be IN the repository ───────────────────────
+      #
+      # `.gitignore` carries `**/*credential*` for secret hygiene, and it
+      # silently swallowed the deployment preflight gate because the filename
+      # contains "credential". `git add -A` gave no warning. The gate ran fine
+      # on a developer's disk and did not exist in the repository at all, so
+      # its evidence was not reproducible by anyone and CI failed with
+      # MODULE_NOT_FOUND on a file that "obviously" existed.
+      #
+      # A one-time `!` negation fixes that file. This step fixes the CLASS:
+      # every security tool the evidence depends on is asserted present in the
+      # git index, so the next broad ignore rule cannot quietly remove one.
+      - name: every security tool is tracked in git
+        run: |
+          fail=0
+          for f in backend/scripts/preflight-runtime-credential.mjs \
+                   backend/scripts/check-invariants.sh \
+                   backend/scripts/check-gamification.sh \
+                   scripts/check-artifact.sh \
+                   scripts/check-sbf.sh \
+                   scripts/check-crypto-backend.sh \
+                   docs/security/artifact-baseline.json; do
+            if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+              echo "::error title=security tooling not tracked in git::$f is not in the git index. It may be excluded by a .gitignore rule - check with: git check-ignore -v $f"
+              fail=1
+            else
+              test -s "$f" || { echo "::error::$f is tracked but empty"; fail=1; }
+              echo "  tracked  $f"
+            fi
+          done
+          exit $fail
+
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
       - run: npm audit --audit-level=high
@@ -678,7 +711,31 @@ jobs:
         if: always()
         run: |
           cp tests/validator/artifacts/compute-units.txt artifacts/ 2>/dev/null || true
-          cat artifacts/compute-units.txt 2>/dev/null || echo "no compute-unit file produced"
+          if [ -s artifacts/compute-units.txt ]; then
+            cat artifacts/compute-units.txt
+            # Also publish to the job summary AND as a notice annotation.
+            # Uploaded artifacts and raw job logs both require an authenticated
+            # GitHub session to read; annotations do not. Compute units are
+            # evidence that closes O-6, and evidence nobody can read without
+            # credentials is evidence that will be taken on trust instead.
+            { echo "## Compute units — measured on a real validator"; echo;
+              cat artifacts/compute-units.txt; } >> "$GITHUB_STEP_SUMMARY"
+            msg=$(sed 's/%/%25/g; s/\r//g' artifacts/compute-units.txt \
+                    | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::notice title=compute units (real validator)::${msg}"
+          else
+            echo "::warning::no compute-unit file produced; rpc_compute did not reach its write step"
+          fi
+
+      # Suite totals, likewise surfaced where they can be read without auth.
+      - name: publish the harness suite totals
+        if: always()
+        run: |
+          log=artifacts/validator-scenarios.log
+          [ -s "$log" ] || exit 0
+          totals=$(grep -E '^(     Running tests/|test result:)' "$log" \
+                     | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::notice title=validator harness suite totals::${totals}"
 
       - name: stop the validator and keep the logs
         if: always()
