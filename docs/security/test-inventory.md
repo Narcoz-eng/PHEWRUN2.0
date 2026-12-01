@@ -3,7 +3,7 @@
 **This is the authoritative count.** Where any other document gives a
 different total, this file is correct and the other is superseded.
 
-Date: 2026-12-01 · HEAD `c8a670f` · Artifact
+Date: 2026-12-01 · HEAD `bd76d27` · Artifact
 `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 Host: Windows 11, Node 24.12.0, rustc 1.100.1, PostgreSQL 17.6, litesvm 0.18.2
 
@@ -142,11 +142,11 @@ total.
 
 | Suite | A local | B Linux CI | C LiteSVM | D preload | F validator RPC | E loader deploy |
 |---|---|---|---|---|---|---|
-| backend unit 183 | ✅ | ⚠️ 158 verified at `a7ca0da`; +25 unverified | — | — | — | — |
+| backend unit 183 | ✅ | ✅ at `c8a670f` | — | — | — | — |
 | db / auth / role / http | ✅ | ✅ | — | — | — | — |
 | reconcile DB 13 | ✅ | ✅ | — | — | — | — |
-| findings DB 28 | ✅ | ⚠️ unverified | — | — | — | — |
-| LiteSVM 82 | ✅ | ⚠️ 76 verified; +6 unverified | ✅ | — | — | — |
+| findings DB 28 | ✅ | ✅ at `c8a670f` | — | — | — | — |
+| LiteSVM 82 | ✅ | ✅ at `c8a670f` | ✅ | — | — | — |
 | harness unit 7 | ✅ | ✅ | — | — | — | — |
 | RPC scenarios 34 | ❌ impossible | ✅ | — | ✅ | ✅ | 🔴 **never** |
 
@@ -156,12 +156,14 @@ and is blocked by F-10. Level F is real and is reported against level D
 
 ### 5.1 CI verification gap
 
-Commits `b4fe531`, `cfabdba`, `007d117` and `c8a670f` are **pushed but not
-CI-verified**. GitHub's unauthenticated API rate limit (60/hour) is exhausted,
-so the run result is unreadable. Polling stopped, per instruction.
+Resolved once the API rate limit reset. **Runs #11 (`cfabdba`), #12
+(`007d117`) and #13 (`c8a670f`) all completed successfully.** Run #13 is 6
+jobs, **97/97 steps**, and verifies the S1-3 lifecycle (`database` 33/33) and
+R1-b (`program-runtime`, guard requires 9 binaries and ≥82 passed).
 
-**Last independently verified green CI: run #10, commit `a7ca0da`, 6 jobs,
-92/92 steps.** Nothing later is claimed as green on Linux.
+**Still unverified:** `715d919`, `5649d18`, `bd76d27` — run **#14** was **in
+progress** at time of writing and is not claimed as green. It carries the
+RLS-1 fix.
 
 ---
 

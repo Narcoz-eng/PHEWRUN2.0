@@ -3,15 +3,15 @@
 **Phew Run is NOT secure, NOT production-ready and NOT audit-ready.**
 Three blockers, four unsigned owner decisions, zero independent review.
 
-Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`c8a670f`**
+Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`bd76d27`**
 `main` untouched · no PR · nothing deployed · no migration applied to Supabase
 
 | | |
 |---|---|
 | Artifact | `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f` |
 | Matches approved baseline | ✅ byte for byte |
-| Last **verified green** CI | run **#10**, commit **`a7ca0da`**, all 6 jobs, 92/92 steps |
-| Later commits CI status | ⚠️ **unverified** — see §2.2 |
+| Last **verified green** CI | run **#13**, commit **`c8a670f`**, all 6 jobs, **97/97 steps** |
+| HEAD CI status | ⏳ run **#14** (`bd76d27`) **in progress** at time of writing |
 
 ---
 
@@ -20,7 +20,7 @@ Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`c8a670f`**
 | | Level | State |
 |---|---|---|
 | **A** | Windows local execution | ✅ **396** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
-| **B** | Linux CI execution | ✅ at `a7ca0da`; later commits unverified |
+| **B** | Linux CI execution | ✅ **all 6 jobs, 97/97 steps at `c8a670f`** (run #13); HEAD run #14 in progress |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
 | **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact |
 | **E** | **Genuine upgradeable-loader deployment** | 🔴 **BLOCKED by F-10. Never attempted.** |
@@ -40,16 +40,16 @@ for.**
 
 | Suite | Count | A (local) | B (Linux CI) |
 |---|---|---|---|
-| backend unit (domain, ingest, auth, reconciliation core, **S1-3 findings**) | **183** | ✅ | ⚠️ 158 verified at `a7ca0da`; +25 unverified |
+| backend unit (domain, ingest, auth, reconciliation core, **S1-3 findings**) | **183** | ✅ | ✅ at `c8a670f` |
 | database invariants | 18 | ✅ | ✅ |
 | auth end-to-end | 29 | ✅ | ✅ |
 | runtime role escape | 13 | ✅ | ✅ |
 | HTTP integration | 23 | ✅ | ✅ |
 | reconciliation vs real Postgres | 13 | ✅ | ✅ |
-| **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ⚠️ unverified |
+| **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ✅ at `c8a670f` |
 | authorization model (SQL) | 14 | ✅ | ✅ |
 | runtime role + SECDEF audit (SQL) | 8 | ✅ | ✅ |
-| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **82** | ✅ | ⚠️ 76 verified at `a7ca0da`; +6 unverified |
+| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **82** | ✅ | ✅ at `c8a670f` |
 | validator harness unit | 7 | ✅ | ✅ |
 | validator RPC scenarios | 34 | ❌ cannot run locally | ✅ 34/34 |
 | **Total executed locally (test-runner tests)** | **396** | **0 failures** | |
@@ -73,16 +73,27 @@ Reported **separately**, never added to a test total:
 > wrongly counted the 22 SQL assertion lines as tests. Full reconciliation:
 > [`test-inventory.md`](test-inventory.md).
 
-### 2.2 The CI verification gap, stated plainly
+### 2.2 CI verification status
 
-Commits `b4fe531` (R1-b), `cfabdba` (S1-3), `007d117` (R25) and `c8a670f`
-(decision docs) are **pushed but not CI-verified by me.** GitHub's unauthenticated API rate limit (60 requests
-per hour) was exhausted while polling, so I could not read the run result.
+The earlier gap is now closed for most of it. Runs **#11, #12 and #13** all
+completed **successfully** once the API rate limit reset:
 
-I am not claiming those commits are green. They are green **locally**. An
-authenticated session (`gh auth login`) would remove this limitation
-permanently.
+| Run | Commit | Result | What it verifies |
+|---|---|---|---|
+| **#11** | `cfabdba` | ✅ success | **S1-3** (0007 applied + idempotent + 28 findings tests) and **R1-b** — the guard requires all 9 LiteSVM binaries and ≥82 passed |
+| **#12** | `007d117` | ✅ success | the **R25** `mpl-core` pin, with the artifact gate and SBF gate green |
+| **#13** | `c8a670f` | ✅ success, **97/97 steps** | `audit` 12/12 · `backend-unit` 10/10 · `database` **33/33** · `program` 12/12 · `program-runtime` 10/10 · `validator` 20/20 |
+| **#14** | `bd76d27` (HEAD) | ⏳ **in progress** | the RLS-1 fix and the inventory reconciliation. **Not claimed as green.** |
 
+`b4fe531` has no run of its own — it was pushed together with `cfabdba`, and
+history is linear, so run #11 covers it.
+
+`database` grew from 30 to 33 steps: apply `0007`, assert idempotency, run the
+28 findings tests.
+
+**Still unverified on Linux:** `715d919`, `5649d18` and `bd76d27` — which
+includes the **RLS-1 fix**. Polling stopped per instruction; run #14 will
+settle it.
 ### 2.3 Implemented but NOT executed
 
 | Item | Why |
