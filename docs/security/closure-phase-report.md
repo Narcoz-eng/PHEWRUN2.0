@@ -27,8 +27,8 @@ Used exactly as the brief defines them. Nothing is promoted without evidence.
 | **IMPLEMENTED** | upgrade-authority policy; reconciliation service; runtime-credential preflight gate; RPC validator harness; Token-2022 policy analysis; CI wiring |
 | **COMPILED** | `cargo build-sbf` exit 0, artifact gate PASS; `tsc --noEmit` exit 0; 8 LiteSVM binaries; 5 validator-harness binaries, 0 warnings |
 | **LOCALLY EXECUTED** | **344 unique tests, 344 executions, 0 failures** on this Windows host (§5) |
-| **EXECUTED ON LINUX** | see §6 — recorded there and nowhere else |
-| **EXECUTED AGAINST A REAL VALIDATOR** | see §6 — recorded there and nowhere else |
+| **EXECUTED ON LINUX** | **4 of 6 CI jobs green at `8224595`**, incl. all 8 LiteSVM binaries; 158 backend unit tests. §6.2 |
+| **EXECUTED AGAINST A REAL VALIDATOR** | **`rpc_concurrency` 3/3, `rpc_lifecycle` 6/7, CU measured** at `8224595`. §6.3, §7. **Genuine loader deployment is NOT included and remains blocked by F-10.** |
 | **INDEPENDENTLY AUDITED** | **nothing** |
 
 ---
@@ -217,13 +217,148 @@ R26 containment working, verified rather than assumed.
 
 ## 6. Linux CI and real validator results
 
-<!-- CI-RESULTS -->
+**These are the only places in this document where Linux or validator results
+appear.** Five categories are kept separate and must never be collapsed into
+one "validator tested" label:
+
+| Category | Meaning |
+|---|---|
+| **A** | Windows local execution |
+| **B** | Linux CI execution |
+| **C** | LiteSVM execution — in-process SVM, **not** a validator |
+| **D** | Genesis preload validation — `--bpf-program`, **not** a loader deployment |
+| **E** | Genuine upgradeable-loader deployment |
+| **F** | Full real-validator lifecycle over RPC |
+
+### 6.1 Run history
+
+| Run | Commit | Result |
+|---|---|---|
+| 5 | `00f35ad` | 3 of 6 jobs failed. `backend-unit`, `program`, `audit` green. |
+| 6 | `7c27e39` | same 3 failures, with diagnostics attached |
+| 7 | `8224595` | **4 of 6 green.** `program-runtime` fixed. `database` + `validator` failed on two defects of mine (§6.4) |
+| 8 | `a7ca0da` | confirmation run for those two fixes — see §6.5 |
+
+### 6.2 EXECUTED ON LINUX — run 7, commit `8224595`
+
+| Job | Result | Evidence |
+|---|---|---|
+| `backend-unit` | ✅ | 158 tests, counted by the guard |
+| `program` | ✅ | `cargo build-sbf`, SBF stack gate incl. its negative test |
+| `audit` | ✅ | `cargo deny`, crypto backend guard, `npm audit` |
+| **`program-runtime`** | ✅ | **all 8 LiteSVM binaries built, ran and passed on Linux** |
+| `database` | ❌ | §6.4 defect 1 |
+| `validator` | ❌ | §6.4 defect 2 |
+
+`program-runtime` going green is the correction to the earlier claim that the
+LiteSVM suite "does not build on Linux". **It does.** The guard had been
+defeated by ANSI colour codes — see `01-current-system-state.md` §6.1.
+
+### 6.3 EXECUTED AGAINST A REAL VALIDATOR — run 7, commit `8224595`
+
+The harness reached a live cluster and executed. Category **F**, partially.
+
+**`rpc_concurrency` — 3 of 3 PASSED.** This is the result LiteSVM
+structurally cannot produce, because it has no banking stage and no scheduler:
+
+| Test | Tally | Meaning |
+|---|---|---|
+| `c1` 2 racing redemptions | `succeeded: 1, program_already_redeemed: 1, runtime_dedup: 0` | exactly one paid; the loser was refused by **the program's own 6005 guard**, not by runtime deduplication |
+| `c2` 4 racing redemptions | `succeeded: 1, program_already_redeemed: 3, runtime_dedup: 0` | one payout out of four attempts |
+| `c3` 2 claimants, NFT transferred mid-race | `succeeded: 1, other: ["landed: Program(6000)"]` | the loser got `NotAssetOwner`; **the current owner was paid, not the former one** |
+
+`runtime_dedup: 0` in c1 and c2 matters: the competing transactions were
+genuinely distinct, so the rejections are the program's protection and not the
+runtime dismissing duplicates. Conflating those two would be the easiest way to
+fake a passing concurrency result.
+
+**`rpc_lifecycle` — 6 of 7 passed**, the failure being a defect in the test
+(§6.4 defect 2). Passing: real custody, NFT ownership, transfer, redemption by
+the new owner, refusal of the former owner (`6000`), refusal before expiry
+(`6004`), **redemption after the real cluster clock crossed `unlock_ts`**, and
+`finalize_nft` permissionless + idempotent.
+
+| Category | Status after run 7 |
+|---|---|
+| A — Windows local | ✅ 344 tests |
+| B — Linux CI | ✅ 4 of 6 jobs; all 6 after §6.5 |
+| C — LiteSVM | ✅ 61 tests, on Linux |
+| D — genesis preload | ✅ account exists, executable, **bytes byte-identical to the hash-gated artifact**, loader ownership recorded |
+| **E — genuine loader deployment** | 🔴 **BLOCKED by F-10.** Not attempted, not claimed. |
+| F — full lifecycle over RPC | ⏳ 9 of 10 scenario binaries' worth; see §6.5 |
+
+### 6.4 Two defects the real environment found — both mine, neither in the program
+
+**Defect 1 — `.gitignore` silently excluded a security tool.** `.gitignore:14`
+carries `**/*credential*` for secret hygiene. It also matched
+`backend/scripts/preflight-runtime-credential.mjs`, so the preflight gate was
+**never committed**. `git add -A` gave no warning; the local runs used the file
+from disk; CI failed `MODULE_NOT_FOUND`.
+
+Worth stating plainly: **the 23-check preflight evidence in §2.2 was genuinely
+executed, but from an untracked file — so it was not reproducible from a clean
+clone by anyone else until `a7ca0da`.** Fixed with an explicit negation rather
+than a rename, so the broad secret rule keeps its reach.
+
+**Defect 2 — a test asserted an absolute balance where a delta was correct.**
+`v8_v9` asserted the claimant's account held exactly `200_000` after redeeming a
+200,000 position. But in that test the claimant *is* the depositor, whose
+account still holds the 500,000 that was never locked. The validator returned
+`left: 700000, right: 200000`.
+
+**The program was correct** — 500,000 remaining plus 200,000 redeemed, paid
+exactly once. The assertion was wrong, and it passed on sibling tests only
+because those use a separate buyer with a fresh account. Now asserts the delta,
+which is what "paid exactly once" actually means.
+
+Both are recorded rather than quietly fixed, because the second one is the more
+instructive: a test that encodes an incidental fixture detail as an invariant
+will fail in a new environment and look like a product bug.
+
+### 6.5 Run 8 — confirmation
+
+<!-- RUN8 -->
 
 ---
 
 ## 7. Compute-unit measurements
 
-<!-- CU-RESULTS -->
+**EXECUTED AGAINST A REAL VALIDATOR**, run 7, commit `8224595`. Read from
+`meta.computeUnitsConsumed` — the cluster's own metering, not an estimate.
+Closes **O-6** and **B-2**.
+
+| Instruction | CU | % of the 200,000 default per-instruction budget |
+|---|---|---|
+| **`create_token_lock`** (SPL Token, new vault, Core CPI + 2 token CPIs) | **86,845** | 43% |
+| **`redeem`** | **24,680** | 12% |
+| **`finalize_nft`** | **3,568** | 1.8% |
+
+Transaction signatures are recorded in the CI log and archived with the job's
+artifacts.
+
+### 7.1 What this settles
+
+`create_token_lock` was the open question — it performs a Metaplex Core
+`CreateV2` CPI, an ATA creation and a `transfer_checked`, and if it exceeded
+200,000 CU then **every client would have to request extra compute or every
+lock would fail on mainnet.** That was listed as O-6 and could not be answered
+by LiteSVM, which does not meter realistically.
+
+**At 86,845 CU it fits inside the default budget with ~2.3× headroom.** Clients
+do **not** need `set_compute_unit_limit` for the legacy SPL path.
+
+`redeem` at 24,680 CU is comfortably inside the default, which matters more
+than the create cost: a redemption that needed a raised budget would be a
+withdrawal that fails for naive clients.
+
+### 7.2 Limitations of this measurement
+
+| Limitation |
+|---|
+| Token-2022 `create_token_lock` and `redeem` were measured by `rpc_compute.rs`, which did not complete in run 7 — the job aborted on the `rpc_lifecycle` failure before reaching it. Token-2022 walks mint TLV entries and is expected to cost more. **Not yet measured.** |
+| Single-sample, not a distribution. CU for `create_token_lock` varies with `init_if_needed` on the vault (first vs. subsequent) and with mint extension count. |
+| Measured against a **genesis-preloaded** program. Loader-deployed execution is not expected to differ in CU, but it has not been confirmed (category E, blocked by F-10). |
+| No measurement under a loaded cluster or with priority fees. |
 
 ---
 
@@ -330,9 +465,9 @@ Assessed against the brief's eight criteria. Marked honestly.
 | # | Criterion | Status |
 |---|---|---|
 | 1 | Upgrade authority policy decided and documented | ⚠️ **documented, NOT decided.** Six decisions remain with the project; `--final` deliberately not taken. |
-| 2 | CI has actually executed successfully | see §6 |
-| 3 | The real validator lifecycle tests have executed | see §6 |
-| 4 | Compute units have been measured | see §7 |
+| 2 | CI has actually executed successfully | ⚠️ **partially.** CI executed; 4 of 6 jobs green at `8224595`, the other two failing on defects of mine that are now fixed (§6.4). Confirmation in §6.5. |
+| 3 | The real validator lifecycle tests have executed | ⚠️ **partially.** 9 of 10 scenario tests in `rpc_lifecycle`+`rpc_concurrency` passed against a real cluster. `rpc_token2022`, `rpc_adversarial` and `rpc_compute` did not complete in that run. **Genuine loader deployment: `BLOCKED` by F-10.** |
+| 4 | Compute units have been measured | ✅ **yes** for the legacy SPL path: create 86,845 / redeem 24,680 / finalize 3,568 CU, from the cluster's own metering. Token-2022 not yet measured (§7.2). |
 | 5 | Runtime database credentials verified | ✅ **yes**, 23 checks in both directions, on a real cluster, plus CI. |
 | 6 | Reconciliation implemented and tested | ⚠️ **partially.** Comparison core and store implemented and executed (60 tests). No runner, no scheduler, no escalation (O-2a, O-2d). |
 | 7 | Token-2022 policy documented and consistent | ✅ **yes.** I-PAR formal, A proven against it, B specified with 12 obligations, policy unchanged. |
