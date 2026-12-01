@@ -9,7 +9,12 @@ name: verify
 
 on:
   push:
-    branches: [main]
+    # `security/**` is included so a review branch gets the full evidence set
+    # without opening a pull request. The validator and database jobs are the
+    # only route to Linux, cluster and real-Postgres evidence, and requiring a
+    # PR to obtain it would mean review branches are verified last instead of
+    # first.
+    branches: [main, "security/**"]
   pull_request:
   workflow_dispatch:
 
