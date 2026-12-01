@@ -253,3 +253,73 @@ before testing our program.
 | Executed against a full validator | **NOT TESTED** |
 | Independently audited | **NOT DONE** |
 | **R-06** | **VERIFIED for the implemented policy (A)**; the Approach-B decision is **OPEN** |
+
+---
+
+# Part 3 — the exact V1 supported-token policy
+
+Updated 2026-11-30 after T-1b. This is the authoritative statement of what
+Phew Run accepts in V1 and why.
+
+**The governing invariant:** Phew Run must never accept a position whose
+principal can later become inaccessible, or whose promised redeemable amount
+its redemption path cannot deliver.
+
+## 3.1 Base mint requirements — apply to BOTH SPL Token and Token-2022
+
+| Property | V1 policy | Authority can change it after lock? | Redemption guaranteed? | Error |
+|---|---|---|---|---|
+| `freeze_authority` | **must be `None`** | No — `SetAuthority` cannot install one where none exists, so `None` is permanent | **Yes** | `6022` |
+| `mint_authority` | unconstrained | Yes (can mint more supply) | Yes — supply inflation dilutes value but cannot touch the vault balance | — |
+| `decimals` | unconstrained | No | Yes | — |
+
+`freeze_authority` is the most important line in this table and was missing
+until T-1b. It is a **base** field, so it applies to plain SPL Token mints with
+no extensions at all — which is the common case, not an edge case.
+
+## 3.2 Token-2022 extensions
+
+| Extension | V1 policy | Authority can change behaviour after lock? | Redemption guaranteed? | Verified |
+|---|---|---|---|---|
+| *(no extensions)* | **allowed by default** | n/a | yes | **PASSED** |
+| `TransferFeeConfig` | **allowed only if** `transfer_fee_config_authority` is `None` **and** both older/newer fees are `0` bps | **No**, under those conditions — `SetTransferFee` fails `NoAuthorityExists` | yes, par delivered exactly | **PASSED** (7 tests) |
+| `MetadataPointer` | allowed by default | yes (pointer can be repointed) — decorative only | yes | **PASSED** |
+| `TokenMetadata` | allowed by default | yes (fields updatable) — decorative only | yes | **PASSED** |
+| `InterestBearingConfig` | allowed by default | yes (rate changeable) — display multiplier only, raw amounts unaffected | yes | **PASSED** |
+| `ScaledUiAmount` | allowed by default | yes (multiplier changeable) — display only | yes | **PASSED** |
+| `TransferHook` | **rejected**, incl. admin override | n/a | **no** — arbitrary code can block redemption forever | **PASSED** |
+| `PermanentDelegate` | **rejected**, incl. override | n/a | **no** — delegate can drain the vault | **PASSED** |
+| `NonTransferable` | **rejected**, incl. override | n/a | **no** — tokens can never leave | **PASSED** |
+| `MintCloseAuthority` | **rejected**, incl. override | n/a | **no** — mint can be re-created with different extensions | **PASSED** |
+| `Pausable` | **rejected**, incl. override | n/a | **no** — transfers freezable at will | **PASSED** |
+| `ConfidentialTransferMint` | **rejected**, incl. override | n/a | **no** — vault balance unverifiable | **PASSED** |
+| `DefaultAccountState` | **rejected by default; admissible only by explicit admin review** | The default is changeable, but it affects **only newly created accounts** — an existing vault is unaffected. `Frozen` additionally requires a freeze authority, which §3.1 already rejects | yes, given §3.1 | **PASSED** (both branches) |
+| `GroupPointer`, `TokenGroup`, `GroupMemberPointer`, `TokenGroupMember`, `ConfidentialMintBurn` | **rejected by default** (not allow-listed); admissible by override | unknown | unverified | **NOT TESTED** individually |
+| Account-level: `MemoTransfer`, `CpiGuard`, `ImmutableOwner`, `NonTransferableAccount`, `TransferHookAccount`, `PausableAccount` | **not inspected at all** — `validate_mint` reads mint extensions only | n/a | unverified | **NOT TESTED** |
+
+## 3.3 Why `DefaultAccountState` stops being dangerous
+
+The brief said to prefer rejecting it outright unless a demonstrably safe
+implementation exists. Measurement showed the danger was not where it looked:
+
+1. `DefaultAccountState = Frozen` is refused by Token-2022 itself on a mint
+   with no freeze authority (`Custom(16)`), so it cannot create a frozen
+   default alone.
+2. Changing the default after a lock affects **only accounts created
+   afterwards**. The existing vault kept its state and redeemed in full.
+3. The freeze authority it implies is now rejected outright by §3.1.
+
+So with §3.1 in place, `DefaultAccountState` cannot render an existing position
+unredeemable. It remains **rejected by default** and admissible only by
+explicit admin review, which is the conservative position; the residual is
+`T-2` below.
+
+## 3.4 Residual risks in this policy
+
+| ID | Severity | Risk |
+|---|---|---|
+| **T-2** | Low | `DefaultAccountState` admitted by override means new ATAs for that mint default to the configured state. If an admin admits such a mint and the default is later set to Frozen, a claimant who has **not yet created** their token account would be unable to create a usable one. The vault is unaffected and the position stays redeemable to an existing account. Mitigation if wanted: drop it from the override-admissible set. |
+| T-3 | Low | Account-level extensions are never inspected. |
+| T-4 | Low | Group/member and `ConfidentialMintBurn` fall through to the not-allow-listed branch and are untested individually. |
+| T-5 | Medium | `mint_authority` is unconstrained, so supply can be inflated after a lock. This dilutes the token's market value but cannot alter the vault's balance or the recorded par, so redemption remains whole in token terms. Called out because "redeemable" is a token-count guarantee, not a value guarantee. |
+| T-6 | Medium | The policy excludes every fee-bearing token and every mint with a freeze authority. That is a large share of real tokens. Deliberate and conservative for V1 — see §1.3 for the Approach-B path on fees; there is no safe path for a live freeze authority. |

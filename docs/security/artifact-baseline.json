@@ -1,8 +1,8 @@
 {
-  "artifact_sha256": "74cc7c6552511f49ef27bd3503feea2aa4fb2665cb1defc5d5276fdf4b76e104",
-  "approved_at": "2026-11-30T15:52:30Z",
-  "reason": "R-06 security fix: validate_transfer_fee() added to token22.rs, called from validate_mint and validate_redeemable. Rejects Token-2022 mints with a mutable transfer_fee_config_authority (6020) or any non-zero older/newer fee (6021). Closes a demonstrated total-confiscation path (position promised 99000, redeemed successfully, vault drained, claimant received 0) and a demonstrated outbound-fee shortfall on honest fee mints (promised 95000, delivered 90250). Evidence: tests/integration/tests/transferfee.rs, 7 tests passing. Previous baseline f660f54c7204 at commit 650be0f.",
-  "source_commit": "ef1fb4b1d52365082db0ac55d95d83a5d4e97fd9",
+  "artifact_sha256": "ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f",
+  "approved_at": "2026-11-30T16:31:39Z",
+  "reason": "T-1b security fix: validate_no_freeze_authority() added to token22.rs, called from validate_mint and validate_redeemable on both the legacy SPL Token and Token-2022 paths, not gated on the admin override. Rejects any mint with a live freeze_authority (6022). Closes a demonstrated permanent-fund-loss path on a plain legacy SPL mint with no extensions: lock accepted, vault frozen by the freeze authority, redeem -> Custom(17) AccountFrozen, delivered 0, position left ACTIVE, 200000 inaccessible forever. Evidence: tests/integration/tests/freeze.rs, 5 tests passing, z2 as the negative control. Previous baseline 74cc7c6552511f49 at commit ef1fb4b.",
+  "source_commit": "0071369fa1b3fbdbc7d183d08edd22996961924c",
   "working_tree_dirty": false,
   "cargo_lock_sha256": "6639c1e88eadd3c4c0679e09ce9da99be992484d6660e60241751e59162df670",
   "build_command": "cargo build-sbf",

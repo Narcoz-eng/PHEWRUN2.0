@@ -1,9 +1,39 @@
 # Solana validator and Linux CI — results
 
-Date: 2026-11-30
+Date: 2026-11-30, **updated 2026-12-01**
 
-**Headline: the validator has NOT run. Status BLOCKED. No validator result is
-claimed anywhere in this engagement.**
+> ## Update — 2026-12-01: the RPC scenario harness now exists
+>
+> The single blocker this document recorded against every validator scenario
+> was *"no RPC client harness"* (B-1). It is now built:
+> **`tests/validator/`**, a separate Cargo workspace (R26 isolation) that
+> drives the **deployed** program over JSON-RPC.
+>
+> | | |
+> |---|---|
+> | Scenario tests | **34** across 5 binaries: `rpc_lifecycle` 7, `rpc_token2022` 10, `rpc_adversarial` 13, `rpc_concurrency` 3, `rpc_compute` 1 |
+> | Harness unit tests | **7** (base64 round-trip, error classification, Anchor discriminators, URL parsing) — these need no cluster and **pass locally** |
+> | Status | **IMPLEMENTED** · **COMPILED** (`cargo build --tests`, exit 0, 0 warnings) |
+> | Executed against a validator | **NOT YET on this host.** `solana-test-validator` was re-tested on 2026-12-01 and still fails `OS error 1314`. |
+> | Where it will run | the `validator` CI job, which replaced its "scenario harness not implemented" placeholder step with the real suite |
+>
+> It covers what §2 below lists as impossible under LiteSVM: deployment
+> through the real BPF loader, real compute metering, the real banking stage
+> and scheduler, and a real clock (expiry is **waited out**, not warped).
+>
+> **There is no fallback path.** If the cluster is unreachable the harness
+> panics with that message and the job fails. A security suite that passes
+> when it ran nothing is worse than no suite, and that property was verified
+> locally: `cargo test` in `tests/validator` with no validator running exits
+> **FAILED**, printing the remediation command.
+>
+> So the correct status for the scenario items below is no longer
+> **BLOCKED — no harness**; it is **IMPLEMENTED, PENDING CI EXECUTION**. They
+> are still **not** validator evidence until CI runs them, and nothing in this
+> document claims otherwise.
+
+**Headline (2026-11-30, still true of this host): the validator has NOT run
+locally. No validator result is claimed from this machine.**
 
 LiteSVM and validator results are reported separately below, as required.
 
@@ -138,18 +168,23 @@ it actually verifies and records the gap as a tracked artifact plus a warning.
 That is not a weakened check — the check that exists is enforced; the check
 that does not exist is not pretended into being.
 
-| Validator requirement | Status after this job |
-|---|---|
-| Program deployment through the real BPF loader | **IMPLEMENTED, UNRUN** |
-| Deployed bytes identical to the built artifact | **IMPLEMENTED, UNRUN** |
-| Load the exact tested binaries and dependencies | **IMPLEMENTED, UNRUN** |
-| Preserve logs, exit codes, versions, hashes, artifacts | **IMPLEMENTED, UNRUN** |
-| Full Token Lock lifecycle on a cluster | **BLOCKED** — no RPC harness |
-| Redemption / transfer / replay / adversarial on a cluster | **BLOCKED** — no RPC harness |
-| Token-2022 extension tests on a cluster | **BLOCKED** — no RPC harness |
-| Transaction atomicity on a cluster | **BLOCKED** — no RPC harness |
-| Real compute-unit metering measured | **BLOCKED** — needs the harness to submit a lock |
-| Test the latest three commits | **BLOCKED** — nothing pushed |
+| Validator requirement | Status after this job | Updated 2026-12-01 |
+|---|---|---|
+| Program deployment through the real BPF loader | IMPLEMENTED, UNRUN | unchanged |
+| Deployed bytes identical to the built artifact | IMPLEMENTED, UNRUN | unchanged |
+| Load the exact tested binaries and dependencies | IMPLEMENTED, UNRUN | unchanged |
+| Preserve logs, exit codes, versions, hashes, artifacts | IMPLEMENTED, UNRUN | unchanged |
+| Full Token Lock lifecycle on a cluster | BLOCKED — no RPC harness | **IMPLEMENTED** `rpc_lifecycle.rs`, 7 tests |
+| Redemption / transfer / replay / adversarial on a cluster | BLOCKED — no RPC harness | **IMPLEMENTED** `rpc_lifecycle.rs` + `rpc_adversarial.rs`, 13 tests |
+| Token-2022 extension tests on a cluster | BLOCKED — no RPC harness | **IMPLEMENTED** `rpc_token2022.rs`, 10 tests |
+| Transaction atomicity on a cluster | BLOCKED — no RPC harness | **IMPLEMENTED** `rpc_adversarial.rs` a9/a10 |
+| Concurrent redemption under a real scheduler | BLOCKED — no RPC harness | **IMPLEMENTED** `rpc_concurrency.rs`, 3 tests |
+| Real compute-unit metering measured | BLOCKED — needs the harness | **IMPLEMENTED** `rpc_compute.rs`, writes `artifacts/compute-units.txt` |
+| Test the latest commits in CI | BLOCKED — nothing pushed | push authorized 2026-12-01; **see §6** |
+
+Every row in the right-hand column is **IMPLEMENTED and COMPILED, NOT YET
+EXECUTED against a cluster.** None of them may be promoted to EXECUTED
+AGAINST A REAL VALIDATOR without a CI run to point at.
 
 ## 3. Linux CI — NOT TESTED
 
