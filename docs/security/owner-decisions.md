@@ -1,10 +1,11 @@
 # Owner Decision Packages
 
-**Four decisions are waiting. Nothing proceeds past them.** This is the
+**Five decisions are waiting. Nothing proceeds past them.** This is the
 sign-off surface; the detailed analysis lives in the linked documents and is
 not duplicated here.
 
-Date: 2026-12-01 · HEAD `007d117` on `security/closure-phase`
+Date: 2026-12-02 · HEAD `98415d8` on `security/closure-phase`
+(previous revision: 2026-12-01, `007d117`)
 
 | # | Decision | Document | Blocks |
 |---|---|---|---|
@@ -12,6 +13,7 @@ Date: 2026-12-01 · HEAD `007d117` on `security/closure-phase`
 | **D2** | Upgrade authority | [`upgrade-authority-policy.md`](upgrade-authority-policy.md) | mainnet |
 | **D3** | Transfer-fee token policy | [`token-2022-policy.md`](token-2022-policy.md) | immutability (`--final` closes the door permanently) |
 | **D4** | Two risk acceptances (R13, O-9) | §4 below | nothing technically; they are currently **unowned** |
+| **D5** | **Third-party disclosure of R25 to Metaplex** | [`r25-upstream-report.md`](r25-upstream-report.md) | the report is prepared and **not sent**. Nothing technical is blocked |
 
 **D1 and D2 are coupled** and should be signed together: the deploy and the
 upgrade-authority handover must happen in one session, or the protocol runs on
@@ -176,6 +178,43 @@ D4 — RISK ACCEPTANCES
 
 ---
 
+## 4a. D5 — Disclosing R25 to Metaplex
+
+Added 2026-12-02. This was previously a paragraph inside the report; it is a
+decision, so it belongs on the sign-off surface.
+
+| | |
+|---|---|
+| **What is being asked** | permission to send [`r25-upstream-report.md`](r25-upstream-report.md) to Metaplex maintainers, and under whose name |
+| **What the report contains** | that three functions in `mpl-core` 0.12.1's `hooked` module exceed Solana's 4,096-byte SBF stack frame, with exact offsets, the source locations, a probable root cause, a suggested direction, and a **25-line standalone reproduction** (`docs/security/r25-repro/`) that depends only on `mpl-core` and `solana-program` |
+| **What it does NOT contain** | no Phew Run source, no program ID, no key material, no deployment detail, no business information. The reproduction was written specifically so none of that is needed. The report does name Phew Run as a custody protocol in explaining why the path matters |
+| **Why it is worth doing** | the bug affects every integrator who calls `mpl_core::Asset::deserialize`. On SBF a frame overflow is not a trap, and `cargo build-sbf` **exits 0** while printing `Error:` three times, so an integrator can ship it without noticing. Phew Run avoids the path by using `BaseAssetV1`; others will not |
+| **Why it is a decision and not a task** | it is an **outward-facing disclosure to a third party**. It attaches Phew Run's name to a security claim about someone else's code, before Phew Run has been audited, and it tells a third party what this protocol depends on and that it is being security-reviewed. Those are the owner's calls, not engineering's |
+| **The honest downside** | the claim could be wrong in part. The report separates what was measured from what was inferred (§0), and all four inferences are flagged as hypotheses with stated confidence — but a maintainer may still disagree with the root cause, and a public disagreement would be attached to this project's name |
+| **Recommendation** | **disclose, privately, under a project address rather than an individual's.** Use Metaplex's private security contact rather than a public issue. The reproduction makes the claim easy to verify in under a minute, which is the best defence against it being wrong in a costly way |
+| **If you decline** | nothing breaks. R25 stays `MITIGATED` with the symbols confirmed absent from the shipped artifact and `mpl-core` pinned. The report stays in the repository, unsent. **No claim will be made anywhere that mpl-core has fixed or acknowledged anything** |
+
+```
+D5 — R25 UPSTREAM DISCLOSURE
+
+  [ ] APPROVED — send the prepared report to Metaplex's private security
+      contact, attributed to: ________________________________
+      (a project address, not an individual, unless named here)
+
+  [ ] APPROVED WITH CHANGES — changes required: ____________________
+
+  [ ] DECLINED — the report stays unsent. R25 remains MITIGATED and no
+      upstream remediation is claimed anywhere.
+
+  Authorised by: ____________________   Date: __________
+```
+
+**Until this is signed, the report is not sent.** It has not been sent, no
+draft has been shared with anyone outside this repository, and no issue,
+email, or advisory has been filed.
+
+---
+
 ## 5. What I will not do without these signatures
 
 - Generate, handle or display any private key.
@@ -185,6 +224,7 @@ D4 — RISK ACCEPTANCES
 - Choose `--final` or any irreversible option.
 - Relax `validate_mint`, the freeze-authority rejection, or the fee policy.
 - Mark R13 or O-9 as accepted.
+- Send the R25 report to Metaplex, or to anyone, or file any issue or advisory about it — and never under the owner's name without D5 signed.
 - Push to `main` or open a pull request.
 
 ## 6. Cost of leaving these open
@@ -195,7 +235,8 @@ D4 — RISK ACCEPTANCES
 | **D2** | mainnet. Also: the default if undecided is the **worst** option — the deploying wallet silently becomes a single-EOA upgrade authority |
 | **D3** | nothing immediately, but it must precede any move to immutability |
 | **D4** | nothing technically. The risks are live and **unowned**, which means they are being carried without anyone having agreed to carry them |
+| **D5** | nothing of Phew Run's. What stays blocked is **other integrators finding out**, which is the point of disclosing rather than a cost to this project |
 
 **Not blocked by any of these:** reconciliation runner work (S1), deployment
-isolation (S3), remaining validator coverage, R25's upstream report, and the
+isolation (S3), remaining validator coverage, and the
 NFT identity-brief workstream.

@@ -332,6 +332,12 @@ platform-tools v1.52.
 
 ## 10. Submission status — NOT SUBMITTED
 
+**This is now decision D5 on the owner sign-off surface**
+([`owner-decisions.md`](owner-decisions.md) §4a), with a checkbox for approved
+/ approved-with-changes / declined and a line for the attribution to use. It
+was previously only a paragraph here, which made it easy to read as a task
+rather than as a decision.
+
 | Requirement | State |
 |---|---|
 | Report prepared | ✅ this document |
