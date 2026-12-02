@@ -116,9 +116,16 @@ describe('repeated detection updates one row', () => {
     const s = seed('dedup-d');
     await store.record(s);
     await denied(
+      // next_escalation_at is supplied deliberately: 0008 added a BEFORE
+      // INSERT guard that rejects an unresolved finding with a NULL deadline,
+      // and it fires BEFORE the unique constraint. Without this the test
+      // would pass for the wrong reason and stop proving anything about
+      // uniqueness.
       () => sql`INSERT INTO reconciliation_findings
-                  (finding_key, position_pda, code, severity, is_financial, escalation_due_at)
-                VALUES (${s.key}, 'P', 'X', 'LOW', false, now())`,
+                  (finding_key, position_pda, code, severity, is_financial,
+                   escalation_due_at, next_escalation_at)
+                VALUES (${s.key}, 'P', 'X', 'LOW', false,
+                        now(), now() + interval '1 day')`,
       /duplicate key|unique/i,
       'a second row for one finding_key',
     );

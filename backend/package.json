@@ -23,7 +23,8 @@
     "test:http": "node --test --experimental-strip-types \"src/http/*.test.ts\"",
     "test:reconcile": "node --test --experimental-strip-types \"src/modules/reconcile/reconcile-db.test.ts\"",
     "preflight:db": "node scripts/preflight-runtime-credential.mjs",
-    "test:findings": "node --test --experimental-strip-types \"src/modules/reconcile/findings-db.test.ts\""
+    "test:findings": "node --test --experimental-strip-types \"src/modules/reconcile/findings-db.test.ts\"",
+    "test:escalation": "node --test --experimental-strip-types \"src/modules/reconcile/escalation-db.test.ts\""
   },
   "dependencies": {
     "@solana/kit": "8.6.0",

@@ -416,6 +416,48 @@ jobs:
           [ "$p" -ge 28 ] || { echo "::error::expected >=28, got $p"; exit 1; }
         working-directory: backend
 
+      # ── RES-4 escalation lifecycle + the four real roles (0008) ──────────
+      #
+      # 0007 gave each finding ONE deadline that was never re-armed, so a
+      # finding somebody was actively working stayed overdue forever and a
+      # pager would fire on every poll. 0008 adds leased claims, a bounded
+      # horizon, re-arming, the reconciler/escalator roles with explicit RLS
+      # policies, and a health sentinel.
+      #
+      # The tests connect as phew_reconciler and phew_escalator - NOSUPERUSER,
+      # NOBYPASSRLS. That matters: the RLS-1 defect in 0007 existed because
+      # the earlier suites connected as a superuser, which bypasses RLS and so
+      # could not observe it.
+      - name: apply the escalation + roles migration (0008)
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0008_escalation_and_roles.sql
+        working-directory: backend
+      - name: 0008 is idempotent
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0008_escalation_and_roles.sql
+        working-directory: backend
+      - name: escalation lifecycle as the REAL non-superuser roles
+        run: |
+          set -o pipefail
+          npm run test:escalation 2>&1 | tee /tmp/escalation.log
+          p=$(grep -oE '^. pass [0-9]+' /tmp/escalation.log | grep -oE '[0-9]+' || echo 0)
+          f=$(grep -oE '^. fail [0-9]+' /tmp/escalation.log | grep -oE '[0-9]+' || echo 1)
+          echo "escalation tests: $p passed, $f failed"
+          [ "$f" -eq 0 ] || { echo "::error::escalation lifecycle failures"; exit 1; }
+          [ "$p" -ge 24 ] || { echo "::error::expected >=24, got $p"; exit 1; }
+        working-directory: backend
+
+      # A finding with a NULL deadline is never claimable and would never
+      # page. That shipped once, in 0008's first draft, affecting 9 of 201
+      # unresolved findings. This asserts the class is gone rather than
+      # trusting the migration's own verification block.
+      - name: no unresolved finding lacks an escalation deadline
+        run: |
+          n=$(psql -t -A -d "$DATABASE_URL" -c "SELECT count(*) FROM reconciliation_findings WHERE state IN ('OPEN','ACKNOWLEDGED','INVESTIGATING') AND next_escalation_at IS NULL")
+          echo "unresolved findings with no deadline: $n"
+          [ "$n" = "0" ] || { echo "::error::$n unresolved finding(s) can never escalate"; exit 1; }
+          t=$(psql -t -A -d "$DATABASE_URL" -c "SELECT count(*) FROM reconciliation_findings WHERE state IN ('RESOLVED','SUPPRESSED') AND next_escalation_at IS NOT NULL")
+          [ "$t" = "0" ] || { echo "::error::$t terminal finding(s) still carry a deadline"; exit 1; }
+        working-directory: backend
+
       # ── the deployment credential gate (O-3) ─────────────────────────────
       #
       # 0006 proves `phew_api_login` CAN be contained. This proves the gate
