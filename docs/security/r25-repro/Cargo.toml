@@ -1,0 +1,21 @@
+# Detached from the repository workspace on purpose: this crate must build
+# standalone, and it must be copyable out of this repo as-is for an upstream
+# maintainer who has never seen Phew Run.
+[workspace]
+
+[package]
+name = "r25-repro"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+mpl-core = "=0.12.1"
+solana-program = "2.3.0"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1

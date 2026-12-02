@@ -10,6 +10,57 @@ team. Internal context lives in
 
 ---
 
+## 0. What is verified, and what is a hypothesis
+
+Everything in this report falls into exactly one of three buckets, and the
+bucket is stated at the top so a maintainer does not have to work out which
+claims I measured and which I reasoned my way to.
+
+### 0.1 VERIFIED — measured, reproducible, independent of Phew Run
+
+| # | Claim | How it was established |
+|---|---|---|
+| V1 | `cargo build-sbf` emits `Error:` for three `mpl_core::hooked` symbols | section 3, verbatim output |
+| V2 | The exact offsets are **4,240 (+144)**, **4,104 (+8)** and **4,144 (+48)**, with frames of **4,480**, **4,288** and **4,224** bytes | section 3 |
+| V3 | Despite the word `Error:`, `cargo build-sbf` **exits 0 and writes a usable `.so`** | section 5a — measured exit code 0, 129,760-byte artifact produced |
+| V4 | The overflow is a property of **mpl-core alone**, not of Phew Run's build configuration | section 5a — a 25-line standalone crate whose only dependencies are `mpl-core` and `solana-program` reproduces **byte-identical** offsets and frame sizes |
+| V5 | `PluginsList` has 19 `Option<…>` fields, one per `Plugin` variant | `advanced_types.rs:189`, read from the pinned crate source |
+| V6 | `registry_records_to_plugin_list` carries that struct **by value** through `try_fold` | `plugin.rs:260`, read from the pinned crate source |
+| V7 | Phew Run's own artifact contains **none** of the three symbols | section 7 — `llvm-nm` over the shipped `.so` |
+
+V4 is the claim that matters most for a maintainer deciding whether this is
+their bug: it is reproducible without any of our code, with no Anchor, no
+custody program and no custom profile beyond what `build-sbf` defaults to.
+
+### 0.2 HYPOTHESIS — reasoned from the source, NOT measured
+
+| # | Hypothesis | What would confirm it | Confidence |
+|---|---|---|---|
+| H1 | The frame is dominated by the by-value `PluginsList` accumulator plus the `Plugin` temporary in the same frame | box the accumulator and re-measure; if all three symbols drop under 4,096 at once, H1 holds | **high** — all three frames are within 256 bytes of each other and all three construct the same struct |
+| H2 | Boxing the accumulator (section 5, option 1) would fix all three | the same experiment | **moderate** — the arithmetic is consistent with it, but I have not patched the crate and measured |
+| H3 | The `+8` and `+48` cases are *marginal*, so unrelated layout changes could move them either side of the limit | compile across several rustc / platform-tools versions and compare | **moderate** — inferred from the margin size, not observed across versions |
+| H4 | On SBF, exceeding the frame is silent memory corruption rather than a trap | a crafted program that provably overruns and then observes corrupted memory | **moderate** — it is what the toolchain's own message says ("may cause undefined behavior"), and SBF has no stack guard page, but I have not demonstrated corruption |
+
+**I have not patched mpl-core and I have not measured a fix.** The "suggested
+direction" in section 5 is a direction, not a tested remedy, and it is offered
+because a maintainer will evaluate it faster than I can.
+
+### 0.3 NOT CLAIMED
+
+* **No exploit.** I have not demonstrated that an attacker can reach these
+  frames, cause an overflow, or control what the overflow writes. I do not
+  know whether a practical attack exists.
+* **No upstream remediation.** No patch has been submitted, accepted, or
+  released. Nothing in this project's documentation says mpl-core has fixed
+  this, and nothing should until a released version demonstrably has.
+* **No severity rating assigned on the maintainers' behalf.** The impact
+  depends on how an integrator uses the affected path. Section 1 states why it
+  matters *for a custody protocol*; that is our context, not a CVSS score.
+* **No claim about other versions.** Everything here is `=0.12.1`. Earlier and
+  later versions were not tested.
+
+---
+
 ## 1. Summary
 
 Three functions in `mpl-core`'s `hooked` module exceed Solana's 4,096-byte SBF
@@ -113,6 +164,102 @@ Not a patch, because it should be the maintainers' call:
 
 Option 1 is the smallest change and would likely bring all three symbols under
 the limit at once, since all three frames are dominated by the same struct.
+
+## 5a. Minimal reproduction
+
+The repository contains a standalone crate, `docs/security/r25-repro/`, whose
+only purpose is to reproduce V1-V4 without any Phew Run code. It is detached
+from this repository's Cargo workspace (`[workspace]` in its own
+`Cargo.toml`), so it can be copied out and built anywhere.
+
+`Cargo.toml` — two dependencies:
+
+```toml
+[workspace]
+
+[package]
+name = "r25-repro"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+mpl-core = "=0.12.1"
+solana-program = "2.3.0"
+
+[profile.release]
+overflow-checks = true
+lto = "fat"
+codegen-units = 1
+```
+
+`src/lib.rs` — one call:
+
+```rust
+use solana_program::{
+    account_info::AccountInfo, entrypoint, entrypoint::ProgramResult, pubkey::Pubkey,
+};
+
+entrypoint!(process);
+
+pub fn process(_id: &Pubkey, accounts: &[AccountInfo], _d: &[u8]) -> ProgramResult {
+    let data = accounts[0].try_borrow_data()?;
+    let asset = mpl_core::Asset::deserialize(&data).map_err(|_| {
+        solana_program::program_error::ProgramError::InvalidAccountData
+    })?;
+    solana_program::msg!("owner {}", asset.base.owner);
+    Ok(())
+}
+```
+
+Build it:
+
+```bash
+cd docs/security/r25-repro
+cargo build-sbf
+echo "exit=$?"
+```
+
+### What it produced, 2026-12-02
+
+```
+Error: Function _ZN8mpl_core6hooked6plugin31registry_records_to_plugin_list17h1fd266ab698378bbE
+  Stack offset of 4240 exceeded max offset of 4096 by 144 bytes, ...
+  Estimated function frame size: 4480 bytes.
+
+Error: Function _ZN8mpl_core6hooked5asset57_$LT$impl$u20$...Asset$GT$11deserialize17hb8a896810c45235bE
+  Stack offset of 4104 exceeded max offset of 4096 by 8 bytes, ...
+  Estimated function frame size: 4288 bytes.
+
+Error: Function _ZN8mpl_core6hooked10collection62_$LT$impl$u20$...Collection$GT$11deserialize17h650802b37c96d912E
+  Stack offset of 4144 exceeded max offset of 4096 by 48 bytes, ...
+  Estimated function frame size: 4224 bytes.
+
+    Finished `release` profile [optimized] target(s) in 32.72s
+exit=0
+```
+
+Three observations, each of which is a separate point for a maintainer:
+
+1. **The offsets and frame sizes are byte-identical** to those from Phew Run's
+   own build (section 3): 4,240/+144/4,480; 4,104/+8/4,288; 4,144/+48/4,224.
+   Only the symbol hashes differ, as they must. The overflow is therefore not
+   an artefact of our Anchor version, our profile, or our program's code. This
+   is V4.
+
+2. **`exit=0`.** A build that prints the word `Error:` three times succeeds,
+   and `target/deploy/r25_repro.so` (129,760 bytes) is produced and
+   deployable. Any CI that checks only the exit status reports this build as
+   clean. This is V3, and it is arguably the more serious half of the finding:
+   a diagnostic nobody is forced to read is a diagnostic that will not be
+   read. Phew Run's own `scripts/check-sbf.sh` exists because of this.
+
+3. **The whole program is 25 lines and calls one mpl-core function.** There is
+   no configuration to rule out and no integration to blame.
+
+---
 
 ## 6. Build configuration
 

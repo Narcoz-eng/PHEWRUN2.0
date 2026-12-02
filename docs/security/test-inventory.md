@@ -208,7 +208,7 @@ and is blocked by F-10. Level F is real and is reported against level D
 ### 5.1 Exact CI state, per commit
 
 Retrieved from the GitHub Actions API on **2026-12-02**. The repository has
-**16 workflow runs in total**. Branch `security/closure-phase`, workflow
+**17 workflow runs in total**. Branch `security/closure-phase`, workflow
 `verify`.
 
 | Commit | Run # | Run id | Conclusion | Jobs | Steps |
@@ -220,7 +220,8 @@ Retrieved from the GitHub Actions API on **2026-12-02**. The repository has
 | **`47991b7`** | **15** | **46716760775** | **success** | **6/6** | **97/97** |
 | **`715d919`** | — | — | **NO RUN EXISTS** | — | — |
 | **`5649d18`** | — | — | **NO RUN EXISTS** | — | — |
-| **`b4089d1`** (current HEAD) | — | — | **NO RUN EXISTS** | — | — |
+| **`b4089d1`** | **16** | 46946584164 | 🔴 **failure** | 4/6 | see 5.2 |
+| **`dea164d`** | **17** | 46948631022 | 🔴 **startup failure, 0 jobs** | 0/6 | see 5.2 |
 
 Per-job breakdown, identical for runs 14 and 15:
 
@@ -244,11 +245,16 @@ glossed:**
   included in run #14, because `bd76d27` contains it — but **no run tested
   those trees as such**, and the run that covers their content is #14, not a
   run of their own.
-* **`b4089d1`**, the current HEAD, is pushed to `origin/security/closure-phase`
-  and **has no run at all**: `GET /actions/runs?head_sha=b4089d1…` returns
-  `total_count: 0`, and nothing is queued or in progress. The RES-4 escalation
-  lifecycle is therefore **unverified on Linux**, and the escalation suite's
-  row in the table above says so.
+* **`b4089d1`** had **no run at all** for most of a day — `GET
+  /actions/runs?head_sha=b4089d1…` returned `total_count: 0` as late as
+  2026-12-02T19:00Z, with nothing queued. Run #16 was created minutes after the
+  next push and **failed**: 4 of 6 jobs green, `database` and `audit` red. §5.2
+  has both causes.
+* **`dea164d`** produced run #17, which **failed at startup**: zero jobs, zero
+  check runs, and no annotation. §5.2 explains why and what now prevents it.
+  The RES-4 escalation lifecycle and the R1-a suite are therefore **still
+  unverified on Linux**, and every row above that says "not yet verified"
+  means it.
 
 An earlier revision of this document said "run #14 was in progress at time of
 writing" and listed `bd76d27` as unverified. Run #14 has since completed
@@ -257,7 +263,26 @@ are `715d919` and `5649d18`, and they are unverified because **no run was ever
 created**, not because a run failed. That is a different claim and the previous
 wording did not make it.
 
-### 5.2 Build artifact
+### 5.2 Two CI failures on the commits above, and what they were
+
+Both appeared after this document's previous revision and neither was caught
+locally. Recorded because a green-badge history that omits its failures is not
+an audit trail.
+
+| Run | Commit | Job / step | Cause | Fix |
+|---|---|---|---|---|
+| **#16** | `b4089d1` | `database` step 26, *finding lifecycle against a real database* — **27 of 28 passed** | the uniqueness test was changed in `b4089d1` to supply `next_escalation_at`, a column **`0008` adds**, but the step ran **before `0008` was applied**. CI reported `column "next_escalation_at" of relation "reconciliation_findings" does not exist`. It passed locally only because the development database already had `0008` on it | the lifecycle suites now run **after `0007`, `0008` and `0009` are all applied**, which is the only schema that will ever be deployed. Reproduced locally first on a database with `0000`–`0007` only: **27 passed, 1 failed**, identical message |
+| **#16** | `b4089d1` | `audit` step 8, *cargo deny check advisories bans* | **crates.io yanked `pin-project-lite 0.2.18`** between 2026-12-01 and 2026-12-02. `deny.toml` sets `yanked = "deny"` deliberately. No code changed; the feed did | `cargo update -p pin-project-lite` → 0.2.19. The step is now named, and emits the `error[...]` lines as an annotation so the cause is readable without raw-log access |
+| **#17** | `dea164d` | **startup failure — zero jobs, zero check runs, no annotation** | two `working-directory: backend` lines on one step, left by an edit that inserted a step between an existing step and its own trailing key. **`yaml.safe_load` accepted the file**; GitHub Actions rejects duplicate keys before any job starts | `scripts/check-workflow.py`, a strict loader that refuses duplicate keys, plus checks for `npm`/`psql` steps with no `working-directory` and for non-literal suite thresholds. Proven against the real defect: `safe_load` accepts it, the script reports `duplicate key 'working-directory' at line 494`. Added to the tracked-security-tooling guard and run in the `audit` job |
+
+The first failure is the useful one to dwell on. The test change that broke it
+was **correct** — `0008`'s INSERT guard fires before the unique constraint, so
+without supplying the deadline the test would have passed for the wrong
+reason and stopped proving uniqueness. The defect was entirely in the
+*ordering of the evidence*, and only a from-empty database could see it. That
+is what the CI database job is for, and it worked.
+
+### 5.3 Build artifact
 
 `target/deploy/phew_lock.so` SHA-256
 `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`,

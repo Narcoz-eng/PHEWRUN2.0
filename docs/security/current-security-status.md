@@ -19,12 +19,12 @@ Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`bd76d27`**
 
 | | Level | State |
 |---|---|---|
-| **A** | Windows local execution | ✅ **396** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
-| **B** | Linux CI execution | ✅ **all 6 jobs, 97/97 steps at `c8a670f`** (run #13); HEAD run #14 in progress |
+| **A** | Windows local execution | ✅ **425** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
+| **B** | Linux CI execution | ✅ **all 6 jobs, 97/97 steps** at `bd76d27` (run #14) and `47991b7` (run #15). ⚠️ `b4089d1` and `dea164d` **not yet verified** — see 2.2 |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
 | **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact |
 | **E** | **Genuine upgradeable-loader deployment** | 🔴 **BLOCKED by F-10. Never attempted.** |
-| **F** | Full real-validator lifecycle over RPC | ✅ 34/34 scenarios — **against D, not E** |
+| **F** | Full real-validator lifecycle over RPC | ✅ 34/34 scenarios — **against D, not E**. ⚠️ the **13 R1-a plugin scenarios are written and compiled but have never executed** |
 | **G** | Independent external audit | ❌ **nothing** |
 
 **D and E are different things.** `--bpf-program` preloads a program account
@@ -47,16 +47,34 @@ for.**
 | HTTP integration | 23 | ✅ | ✅ |
 | reconciliation vs real Postgres | 13 | ✅ | ✅ |
 | **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ✅ at `c8a670f` |
-| authorization model (SQL) | 14 | ✅ | ✅ |
-| runtime role + SECDEF audit (SQL) | 8 | ✅ | ✅ |
+| **RES-4 escalation lifecycle vs real Postgres**, as the real non-superuser roles | **26** | ✅ | ⏳ not yet verified |
 | LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **82** | ✅ | ✅ at `c8a670f` |
-| validator harness unit | 7 | ✅ | ✅ |
-| validator RPC scenarios | 34 | ❌ cannot run locally | ✅ 34/34 |
-| **Total executed locally (test-runner tests)** | **396** | **0 failures** | |
+| validator harness unit | **10** | ✅ | ⏳ not yet verified |
+| **Total executed locally (test-runner tests)** | **425** | **0 failures** | |
 
-**The validator RPC scenarios (34) are NOT in the local total** — they cannot
-run on this host (`OS error 1314`) and are CI-only. 396 + 34 = **430 distinct
-tests**.
+`183 + 18 + 29 + 13 + 23 + 13 + 28 + 26 = 333`, then `333 + 82 + 10 = 425`.
+Measured 2026-12-02 against a local PostgreSQL 17.6 with migrations
+`0000`–`0009` applied.
+
+Not in the local total, because they cannot run on this host (`OS error
+1314`):
+
+| Suite | Count | Executed? |
+|---|---|---|
+| validator RPC scenarios — lifecycle 7, token2022 10, adversarial 13, concurrency 3, compute 1 | 34 | ✅ in CI at `bd76d27` / `47991b7` |
+| **validator RPC core-plugin scenarios (R1-a)** | **13** | 🔴 **never, anywhere** |
+
+`425 + 47 = 472` distinct tests, of which **459 have executed at least once**
+and **13 have not**. The 13 are the R1-a suite; they are written, they compile
+with no warnings, and they are the reason R1 stays `MITIGATED`.
+
+Two suites also changed size since the previous revision of this document,
+and both increases are new tests rather than recounts: `test:escalation`
+24 → 26 (two catalog tests for the SDF-02 defect) and validator harness unit
+7 → 10 (three golden-vector tests for the mpl-core plugin encodings).
+
+The SQL assertion scripts, counted in their own category below: authorization
+model `0004` 14 PASS, runtime role + SECDEF audit `0006` 8 PASS.
 
 Reported **separately**, never added to a test total:
 
@@ -67,37 +85,62 @@ Reported **separately**, never added to a test total:
 
 `phew_api_login` 0 failures; owner 17 failures and `DO NOT DEPLOY`.
 
-> **Correction.** An earlier version of this document claimed **434** locally
-> executed tests. That was an arithmetic error and is retracted. The measured
-> figure is **396**; the intermediate **418** was internally consistent but
-> wrongly counted the 22 SQL assertion lines as tests. Full reconciliation:
-> [`test-inventory.md`](test-inventory.md).
+> **Correction, and the trail since.** An earlier version of this document
+> claimed **434** locally executed tests. That was an arithmetic error and is
+> **retracted** — it was never true. **418** was internally consistent but
+> wrongly counted the 22 SQL assertion lines as tests, so it is **wrong** too.
+> **396** and **420** are **superseded**: each was correct when measured, of a
+> smaller codebase. The current measured figure is **425**. A retracted figure
+> and a superseded figure are different things, and
+> [`test-inventory.md`](test-inventory.md) §0 keeps them apart so a reader who
+> finds **396** in an older document can tell which it is.
 
 ### 2.2 CI verification status
 
-The earlier gap is now closed for most of it. Runs **#11, #12 and #13** all
-completed **successfully** once the API rate limit reset:
+Retrieved from the GitHub Actions API on **2026-12-02**. The repository has 16
+workflow runs; branch `security/closure-phase`, workflow `verify`.
 
-| Run | Commit | Result | What it verifies |
-|---|---|---|---|
-| **#11** | `cfabdba` | ✅ success | **S1-3** (0007 applied + idempotent + 28 findings tests) and **R1-b** — the guard requires all 9 LiteSVM binaries and ≥82 passed |
-| **#12** | `007d117` | ✅ success | the **R25** `mpl-core` pin, with the artifact gate and SBF gate green |
-| **#13** | `c8a670f` | ✅ success, **97/97 steps** | `audit` 12/12 · `backend-unit` 10/10 · `database` **33/33** · `program` 12/12 · `program-runtime` 10/10 · `validator` 20/20 |
-| **#14** | `bd76d27` (HEAD) | ⏳ **in progress** | the RLS-1 fix and the inventory reconciliation. **Not claimed as green.** |
+| Run | Run id | Commit | Result | What it verifies |
+|---|---|---|---|---|
+| **#11** | 46711778225 | `cfabdba` | ✅ success | **S1-3** (0007 applied + idempotent + 28 findings tests) and **R1-b** — the guard requires all 9 LiteSVM binaries and ≥82 passed |
+| **#12** | 46713422738 | `007d117` | ✅ success | the **R25** `mpl-core` pin, with the artifact gate and SBF gate green |
+| **#13** | 46713470428 | `c8a670f` | ✅ success, **97/97** | `audit` 12/12 · `backend-unit` 10/10 · `database` **33/33** · `program` 12/12 · `program-runtime` 10/10 · `validator` 20/20 |
+| **#14** | 46716520422 | `bd76d27` | ✅ **success, 97/97** | the **RLS-1 fix** and the inventory reconciliation |
+| **#15** | 46716760775 | `47991b7` | ✅ **success, 97/97** | same six jobs, same step counts |
+| **#16** | 46946584164 | `b4089d1` | 🔴 **failure**, 4/6 jobs | RES-4. `database` red at step 26 and `audit` red at step 8 — both diagnosed and fixed; see [`test-inventory.md`](test-inventory.md) §5.2 |
+| **#17** | 46948631022 | `dea164d` | 🔴 **startup failure**, 0 jobs | R1-a + the SDF-02 fix. Two `working-directory` keys on one step; `yaml.safe_load` accepted the file, Actions did not. Now guarded by `scripts/check-workflow.py` |
 
-`b4fe531` has no run of its own — it was pushed together with `cfabdba`, and
-history is linear, so run #11 covers it.
+**Correction to the previous revision.** It said "#14 in progress" and listed
+`bd76d27` among the unverified commits. Run #14 has since completed
+successfully, so **`bd76d27` is verified and the RLS-1 fix is green on Linux**.
+What remains unverified is a different and smaller set, for a different reason:
 
-`database` grew from 30 to 33 steps: apply `0007`, assert idempotency, run the
-28 findings tests.
+* **`715d919` and `5649d18` have no run and never will.** They were
+  intermediate commits inside a push whose tip was `bd76d27`, and GitHub
+  Actions creates one run per push event, for the tip. Their *content* is
+  inside run #14 because `bd76d27` contains it; **no run tested those trees as
+  such**. "Covered by #14" is the honest phrasing, not "verified".
+* **`b4089d1` had no run for a full day.** `GET /actions/runs?head_sha=b4089d1…`
+  returned `total_count: 0` as late as 2026-12-02T19:00Z, with nothing queued.
+  Run #16 was created minutes later. The RES-4 lifecycle was therefore
+  unverified on Linux throughout, and this document said it was green nowhere.
+* **`dea164d`** — R1-a and the SDF-02 fix — produced run #17, which failed
+  **at startup**: zero jobs, zero check runs, no annotation. The 13 R1-a
+  scenarios have therefore still **executed nowhere**, and neither has the
+  RES-4 escalation suite.
 
-**Still unverified on Linux:** `715d919`, `5649d18` and `bd76d27` — which
-includes the **RLS-1 fix**. Polling stopped per instruction; run #14 will
-settle it.
+The lesson recorded rather than smoothed over: a pushed commit is not a tested
+commit, and in this repository a run can be absent rather than merely pending.
+Every CI claim above names a run id so it can be checked.
+
+`database` grows from 33 to 34 steps at `dea164d`: apply `0009`, assert its
+idempotency, and assert the catalog directly.
+
 ### 2.3 Implemented but NOT executed
 
 | Item | Why |
 |---|---|
+| **R1-a — the 13 real-validator core-plugin scenarios** | **written and compiling, executed nowhere.** `solana-test-validator` panics on this host with `OS error 1314` (`ERROR_PRIVILEGE_NOT_HELD`, symlink creation), re-confirmed 2026-12-02; the CI run that would execute them has not completed |
 | Genuine loader-deployment checks (level E) | `BLOCKED` by F-10 |
 | Reconciliation runner / scheduler / pager | not built (O-2a, O-2d) |
 | `RpcChainReader` against a live cluster | not pointed at one (O-2b) |
@@ -110,7 +153,7 @@ settle it.
 | ID | Severity | Status | One line |
 |---|---|---|---|
 | **F-10** | 🔴 BLOCKER | `REQUIRES_OWNER_DECISION` | the declared program ID has no private key; the program cannot be deployed, and no PDA is preserved by any fix (proven by derivation) |
-| **R1** | 🔴 Critical | **`MITIGATED`** | `BaseAssetV1` vs plugin-bearing Core assets — 21 tests at level C; closure needs level F |
+| **R1** | 🔴 Critical | **`MITIGATED`** | `BaseAssetV1` vs plugin-bearing Core assets — 21 tests executed at level C, **13 more written at level F but never run**; closure needs the level-F run to be green **and** independent review |
 | **R25** | 🔴 Critical | **`MITIGATED`** | mpl-core `hooked` overflows the SBF stack by 144/8/48 bytes; symbols dead-stripped and banned in source; **upstream report not made** |
 
 ---
@@ -119,11 +162,24 @@ settle it.
 
 | ID | Before | After | Evidence |
 |---|---|---|---|
-| **R1** | `OPEN` since M1, never executed | **`MITIGATED`** | 21 tests. The production asset is **already plugin-bearing** (289 bytes, `Plugin::Attributes`); owner read stable across 289→301→312-byte layouts; **a frozen NFT still redeemed 200,000/200,000**; **no permanent delegate can be attached at all** — owner and stranger both refused, with a same-caller control proving it is the plugin's authority class and not the caller |
-| **S1-3** | `OPEN` | **`RESOLVED_PENDING_REVIEW`** | 5-state lifecycle in `0007`; 25 pure + 28 real-Postgres tests; **a financial finding can never be suppressed** — refused by CHECK constraint, trigger and application, with `is_financial` immutable so it cannot become two statements |
-| **R25** | `OPEN`, unexplained | **`MITIGATED`**, documented | exact offsets captured; symbols independently confirmed absent from the 1,296-symbol binary; `mpl-core` pinned `=0.12.1` with the artifact **measured unchanged** |
-| **F-10** | analysed | ten dimensions + **PDA derivation proof** | `config`/`position`/vault all differ between the candidate IDs; the derived `config` PDA matches what the running program prints |
-| **O-1, O-8, R13, O-9** | scattered | **one sign-off surface** | [`owner-decisions.md`](owner-decisions.md) |
+| **RES-4** | escalation deadline set once, never re-armed | **resolved in the database**, pending review | `0008`: leased claims via `FOR UPDATE SKIP LOCKED`, a doubling interval capped at 16×, a 7-day horizon, re-arming on state change, and a guard that refuses to let an unresolved finding exist without a `next_escalation_at`. **26 tests as the real `phew_reconciler` / `phew_escalator` roles**, both `NOSUPERUSER` and `NOBYPASSRLS` |
+| **R1-a** | no level-F suite existed | **13 tests written, compiling, executed nowhere** | `tests/validator/tests/rpc_core_plugins.rs`. R1 stays `MITIGATED`; see 2.3 for why nothing stronger is claimed |
+| **R1-b disclosure** | "3 of 19 plugin variants" | **all 19 named, 6 marked exercised, 13 marked untested** | [`r1-core-plugins-report.md`](r1-core-plugins-report.md) §4.1 |
+| **SDF-02** | introduced by `0008 §5b` | **fixed in `0009`** | making `findings_guard` SECURITY DEFINER left PostgreSQL's default PUBLIC `EXECUTE` in place. Severity LOW — the function returns `trigger`, which PostgreSQL refuses to call directly — but fixed, because the protection was a property of the return type and not of anything the schema asserted. Found by preflight **SDF-02**, by no test; 2 catalog tests added that fail when the grant is restored |
+| **RLS / role access** | asserted in migrations | **measured per role, per statement** | [`role-access-matrix.md`](role-access-matrix.md). `findings_health()` as `phew_api_login` raises `permission denied` rather than returning "healthy, zero findings"; no runtime role can write `audit_log` at all |
+| **R25 disclosure** | prepared, facts and inferences mixed | **verified / hypothesis / not-claimed split, plus a 25-line standalone repro** | [`r25-upstream-report.md`](r25-upstream-report.md) §0 and §5a. The repro depends only on `mpl-core` and `solana-program` and produces **byte-identical** offsets, which is what makes it mpl-core's bug rather than ours. **Still NOT submitted** |
+| **test inventory** | 420 | **425, with arithmetic shown** | [`test-inventory.md`](test-inventory.md). +2 catalog tests, +3 encoding tests; 13 counted as written-never-executed rather than folded in |
+| **CI state** | "`bd76d27` unverified, #14 in progress" | **run ids recorded per commit; two commits have no run at all** | 2.2 |
+
+### 4.1 Carried forward from earlier iterations
+
+| ID | Status | One line |
+|---|---|---|
+| **R1** | `MITIGATED` | 21 level-C tests; production asset is already plugin-bearing at 289 bytes; a frozen NFT still redeemed in full; no permanent delegate attachable |
+| **S1-3** | `RESOLVED_PENDING_REVIEW` | 5-state lifecycle; a financial finding can never be suppressed, refused at CHECK, trigger and application layers |
+| **R25** | `MITIGATED` | symbols confirmed absent from the shipped binary; `mpl-core` pinned `=0.12.1`; artifact measured unchanged |
+| **F-10** | `REQUIRES_OWNER_DECISION` | PDA derivation proof: `config` / `position` / vault all differ between candidate IDs |
+| **RLS-1** | fixed in `0008`, **green on Linux at run #14** | `FORCE ROW LEVEL SECURITY` with no policy returned zero rows to the table's own owner, silently |
 
 ---
 
@@ -181,16 +237,18 @@ All four: [`owner-decisions.md`](owner-decisions.md).
 | 1 | the audited artifact is the artifact that will be deployed | 🔴 **blocked by F-10** — the single most important prerequisite, unmet |
 | 2 | reproducible build, pinned toolchain, published hash | ✅ |
 | 3 | threat model and invariants written down | ✅ |
-| 4 | a test suite the auditor can run and extend | ✅ 396 local + 34 CI, 0 failures |
+| 4 | a test suite the auditor can run and extend | ✅ 425 local + 34 CI executed, 0 failures; **13 written and never executed**, declared as such |
 | 5 | known findings disclosed, not hidden | ✅ |
 | 6 | upgrade-authority model decided | 🔴 documented, **not decided** |
 | 7 | database authorization model executed | ✅ both credential directions |
-| 8 | **R1 closed with level-F evidence** | 🟡 `MITIGATED` at level C |
+| 8 | **R1 closed with level-F evidence** | 🟡 `MITIGATED` at level C; the level-F suite now **exists** but has not run, so this prerequisite is unchanged in substance |
 | 9 | **R25 reported upstream** | 🔴 not done, and free |
-| 10 | CI green on the exact commit under audit | 🟡 green at `a7ca0da`; §2.2 |
+| 10 | CI green on the exact commit under audit | 🔴 **not met at HEAD.** Green at `bd76d27` (#14) and `47991b7` (#15). `b4089d1` (#16) failed in two jobs; `dea164d` (#17) failed at startup. Both diagnosed and fixed, neither re-verified yet. §2.2 |
 
 **Recommended order:** F-10 (cheap, unblocks everything), then R25's upstream
-report (free), then the D2 decisions, then R1 at level F.
+report (free, and now backed by a standalone reproduction), then the D2
+decisions, then R1 at level F — which is now one green CI run plus a review
+away rather than a suite away.
 
 ---
 

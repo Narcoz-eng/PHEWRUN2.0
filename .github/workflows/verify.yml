@@ -405,17 +405,6 @@ jobs:
       - name: 0007 is idempotent
         run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0007_reconciliation_findings.sql
         working-directory: backend
-      - name: finding lifecycle against a real database
-        run: |
-          set -o pipefail
-          npm run test:findings 2>&1 | tee /tmp/findings.log
-          p=$(grep -oE '^. pass [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 0)
-          f=$(grep -oE '^. fail [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 1)
-          echo "finding lifecycle tests: $p passed, $f failed"
-          [ "$f" -eq 0 ] || { echo "::error::finding lifecycle failures"; exit 1; }
-          [ "$p" -ge 28 ] || { echo "::error::expected >=28, got $p"; exit 1; }
-        working-directory: backend
-
       # ── RES-4 escalation lifecycle + the four real roles (0008) ──────────
       #
       # 0007 gave each finding ONE deadline that was never re-armed, so a
@@ -433,6 +422,7 @@ jobs:
         working-directory: backend
       - name: 0008 is idempotent
         run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0008_escalation_and_roles.sql
+        working-directory: backend
 
       # ── SDF-02: no definer function executable by PUBLIC (0009) ──────────
       #
@@ -448,9 +438,11 @@ jobs:
       # function is left PUBLIC-executable.
       - name: apply the definer-grant hardening (0009)
         run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0009_secdef_public_execute.sql
+        working-directory: backend
 
       - name: 0009 is idempotent
         run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0009_secdef_public_execute.sql
+        working-directory: backend
 
       # The same assertion straight from the catalog, independent of the
       # migration's own verification block. A migration that silently stopped
@@ -464,6 +456,40 @@ jobs:
           sd=$(psql -t -A -d "$DATABASE_URL" -c "SELECT prosecdef FROM pg_proc WHERE proname = 'findings_guard'")
           [ "$sd" = "t" ] || { echo "::error::findings_guard is no longer SECURITY DEFINER"; exit 1; }
         working-directory: backend
+
+      # ── the lifecycle suites, against the FINAL schema ───────────────────
+      #
+      # These run AFTER 0007, 0008 and 0009 have all been applied, and that
+      # ordering is load-bearing rather than incidental.
+      #
+      # It used to run immediately after 0007. Run #16 (`b4089d1`,
+      # 46946584164) failed here with
+      #
+      #   AssertionError: a second row for one finding_key: wrong error ->
+      #   column "next_escalation_at" of relation
+      #   "reconciliation_findings" does not exist
+      #
+      # 27 of 28 passed. The uniqueness test had been changed in the same
+      # commit to supply `next_escalation_at`, because 0008 adds a BEFORE
+      # INSERT guard that fires before the unique constraint — a correct
+      # change, so the test keeps proving uniqueness rather than the guard.
+      # But `next_escalation_at` is a column 0008 ADDS, and the step ran
+      # before 0008 was applied. The suite passed locally only because the
+      # development database already had 0008 on it. That is the
+      # works-on-my-machine failure mode, caught by CI exactly as intended.
+      #
+      # The schema that will ever be deployed is the cumulative one, so the
+      # suites now run against the cumulative one. The per-migration apply and
+      # idempotency steps above still prove each migration individually.
+      - name: finding lifecycle against a real database
+        run: |
+          set -o pipefail
+          npm run test:findings 2>&1 | tee /tmp/findings.log
+          p=$(grep -oE '^. pass [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 0)
+          f=$(grep -oE '^. fail [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 1)
+          echo "finding lifecycle tests: $p passed, $f failed"
+          [ "$f" -eq 0 ] || { echo "::error::finding lifecycle failures"; exit 1; }
+          [ "$p" -ge 28 ] || { echo "::error::expected >=28, got $p"; exit 1; }
         working-directory: backend
       - name: escalation lifecycle as the REAL non-superuser roles
         run: |
@@ -576,6 +602,7 @@ jobs:
                    scripts/check-artifact.sh \
                    scripts/check-sbf.sh \
                    scripts/check-crypto-backend.sh \
+                   scripts/check-workflow.py \
                    docs/security/artifact-baseline.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
               echo "::error title=security tooling not tracked in git::$f is not in the git index. It may be excluded by a .gitignore rule - check with: git check-ignore -v $f"
@@ -586,6 +613,26 @@ jobs:
             fi
           done
           exit $fail
+
+      # ── the workflow validates itself ───────────────────────────────────
+      #
+      # `yaml.safe_load` is not sufficient validation. It accepts duplicate
+      # mapping keys and keeps the last one; GitHub Actions rejects them and
+      # fails the run at STARTUP — zero jobs, zero check runs, and no
+      # annotation saying why. Run 17 (`dea164d`, 46948631022) failed exactly
+      # that way, from two `working-directory: backend` lines on one step left
+      # behind by an edit that inserted a step between an existing step and
+      # its own trailing key.
+      #
+      # This step cannot catch the startup failure in the run it is part of —
+      # by then it is too late — but it catches it on the NEXT edit, and the
+      # same script is run locally before pushing. Proven against the real
+      # defect: `yaml.safe_load` accepts it, this script reports
+      # "duplicate key 'working-directory' at line 494".
+      - name: the workflow file is valid for Actions, not merely valid YAML
+        run: |
+          python3 -m pip install --quiet pyyaml
+          python3 scripts/check-workflow.py
 
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
@@ -602,7 +649,28 @@ jobs:
       # deny.toml records a disposition for all three known advisories, each by
       # explicit ID with evidence. There is no blanket allowlist and no
       # severity threshold.
-      - run: cargo deny check advisories bans
+      # Named, because run 16 (`b4089d1`) failed here and the API reported
+      # only "Run cargo deny check advisories bans / Process completed with
+      # exit code 1". The cause was crates.io YANKING `pin-project-lite
+      # 0.2.18` between 2026-12-01 and 2026-12-02 — an external event, not a
+      # code change, and `deny.toml` sets `yanked = "deny"` on purpose.
+      # Resolved by `cargo update -p pin-project-lite` to 0.2.19, with the SBF
+      # artifact hash verified unchanged across a forced recompile.
+      #
+      # This WILL happen again: the advisory database and the yank list are
+      # live feeds, so a commit that was green can stop being green without
+      # anything in the repository changing. That is the intended behaviour of
+      # a supply-chain gate and must not be softened to make CI quieter.
+      - name: supply-chain gate (advisories and bans)
+        run: |
+          set -o pipefail
+          cargo deny check advisories bans 2>&1 | tee /tmp/deny.log || rc=$?
+          if [ "${rc:-0}" -ne 0 ]; then
+            msg=$(grep -aE '^(error|warning)\[' /tmp/deny.log | head -n 10 \
+                    | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=supply-chain gate failed::${msg}"
+            exit "$rc"
+          fi
 
       # The RUSTSEC-2026-0620 exception is valid only while the vulnerable
       # AVX-512 backend of curve25519-dalek is never selected. This re-proves
