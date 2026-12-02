@@ -12,17 +12,23 @@ own summary, not by adding up earlier reports.
 
 ---
 
-## 0. Correction: the 434 figure was wrong
+## 0. Correction: the 434 figure was wrong, and what has happened since
 
 `current-security-status.md` claimed **434** locally executed tests. That was
-an arithmetic error on my part and is **retracted**. Three figures were in
-play and only one is correct:
+an arithmetic error on my part and is **retracted**. The full trail, so that no
+superseded figure can be mistaken for a retracted one:
 
 | Figure | What it was | Verdict |
 |---|---|---|
-| **434** | published total | ❌ **wrong.** Not a measured number; I cannot reconstruct how it was produced. |
-| **418** | sum of my own table | ⚠️ internally consistent, but it counted **22 SQL assertion lines as tests**, which conflates two different things |
-| **396** | test-runner tests, measured | ✅ **canonical** |
+| **434** | published total | ❌ **retracted.** Not a measured number; I cannot reconstruct how it was produced. |
+| **418** | sum of my own table | ❌ **wrong.** Internally consistent, but it counted **22 SQL assertion lines as tests**, conflating two different things |
+| **396** | test-runner tests, measured 2026-12-01 | ⚠️ **superseded.** Correct when measured, before RES-4 and R1-a existed |
+| **420** | measured after RES-4 | ⚠️ **superseded.** Before the 2 catalog tests and 3 encoding tests below |
+| **425** | test-runner tests, measured 2026-12-02 | ✅ **canonical** |
+
+A superseded figure was true of a smaller codebase; a retracted figure was
+never true. Both are listed because a reader who finds **396** in an older
+document should be able to tell which it is.
 
 The brief's instruction — *"never combine test counts with preflight
 assertions or CI steps"* — is the right rule and the reason 418 was also
@@ -44,10 +50,24 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 | HTTP integration (`test:http`) | `node:test` | 23 | 23 | 0 | 0 | 0 |
 | reconciliation vs Postgres (`test:reconcile`) | `node:test` | 13 | 13 | 0 | 0 | 0 |
 | **S1-3 findings vs Postgres** (`test:findings`) | `node:test` | 28 | 28 | 0 | 0 | 0 |
-| **subtotal, node:test** | | **307** | **307** | **0** | **0** | **0** |
-| LiteSVM integration, 9 binaries (§1.2) | `cargo test` | 82 | 82 | 0 | 0 | 0 |
-| validator harness unit (`cargo test --lib`) | `cargo test` | 7 | 7 | 0 | 0 | 0 |
-| **TOTAL LOCAL** | | **396** | **396** | **0** | **0** | **0** |
+| **RES-4 escalation vs Postgres** (`test:escalation`) | `node:test` | **26** | 26 | 0 | 0 | 0 |
+| **subtotal, node:test** | | **333** | **333** | **0** | **0** | **0** |
+| LiteSVM integration, 9 binaries (1.2) | `cargo test` | 82 | 82 | 0 | 0 | 0 |
+| validator harness unit (`cargo test --lib`) | `cargo test` | **10** | 10 | 0 | 0 | 0 |
+| **TOTAL LOCAL** | | **425** | **425** | **0** | **0** | **0** |
+
+Arithmetic, shown: `183 + 18 + 29 + 13 + 23 + 13 + 28 + 26 = 333`; then
+`333 + 82 + 10 = 425`.
+
+Every figure above is from a runner line in a run on **2026-12-02**, on this
+host, against a local PostgreSQL 17.6 with migrations `0000`-`0009` applied.
+The three suite sizes that changed since the previous revision:
+
+| Suite | was | now | why |
+|---|---:|---:|---|
+| `test:escalation` | 24 | **26** | +2 catalog tests that assert no SECURITY DEFINER function is PUBLIC-executable (the SDF-02 defect, below) |
+| validator harness unit | 7 | **10** | +3 golden-vector tests for the mpl-core plugin encodings added for R1-a |
+| **local total** | 420 | **425** | the above, and nothing else |
 
 ### 1.1 What `npm test`'s 183 contains
 
@@ -94,16 +114,27 @@ to nothing fails the build.
 
 | Suite | tests | Why not local | Where executed |
 |---|---:|---|---|
-| validator RPC scenarios (`rpc_lifecycle` 7, `rpc_token2022` 10, `rpc_adversarial` 13, `rpc_concurrency` 3, `rpc_compute` 1) | **34** | `solana-test-validator` fails on this host with `OS error 1314` (symlink privilege). Re-confirmed: `cargo test --test rpc_lifecycle` → **0 passed, 1 failed** after a 60 s connect timeout. | **Linux CI only** |
+| validator RPC scenarios - `rpc_lifecycle` 7, `rpc_token2022` 10, `rpc_adversarial` 13, `rpc_concurrency` 3, `rpc_compute` 1, **`rpc_core_plugins` 13** | **47** | `solana-test-validator` cannot start on this host. Re-confirmed 2026-12-02: panic at `solana-test-validator.rs:119` with `Os { code: 1314 }` = `ERROR_PRIVILEGE_NOT_HELD`, raised creating a symlink in the ledger directory. | **Linux CI only** |
 
-**These 34 are NOT in the local total.** Including them would claim local
+`7 + 10 + 13 + 3 + 1 + 13 = 47`.
+
+**These 47 are NOT in the local total.** Including them would claim local
 execution of tests that provably cannot run here.
+
+**`rpc_core_plugins` (13, R1-a) has never executed anywhere.** It is written
+and compiles with no warnings; it has not run locally for the reason above, and
+the CI run that would execute it has not completed at the time of writing. It
+is counted here as a CI-only test because that is where it will run, **not**
+because a green result exists. See `r1-core-plugins-report.md` section 0.
 
 | | |
 |---|---|
-| Local tests | **396** |
-| + CI-only tests | 34 |
-| **Distinct tests across both environments** | **430** |
+| Local tests, executed | **425** |
+| + CI-only tests (34 executed in CI, 13 never executed) | 47 |
+| **Distinct tests across both environments** | **472** |
+
+`425 + 47 = 472`. Of those 472, **459 have executed at least once** and **13
+have not**.
 
 ---
 
@@ -118,8 +149,26 @@ transaction, not test-runner tests, and are reported separately.
 | `drizzle/tests/0006_runtime_role_test.sql` | 8 |
 | **total** | **22** |
 
-Both exit 0 locally and in CI. **These 22 were previously folded into the test
-total, which is what inflated 396 to 418.**
+Both exit 0 locally and in CI; re-run 2026-12-02. **These 22 were previously
+folded into the test total, which is what inflated 396 to 418.**
+
+### 3.1 Migration-embedded verification blocks
+
+A distinct thing again: `DO` blocks inside a migration that `RAISE EXCEPTION`
+rather than printing, so a violated invariant means the migration does not
+apply. They are not tests and not counted anywhere.
+
+`0009_secdef_public_execute.sql` adds three, all exercised by deliberately
+reintroducing the condition:
+
+| Block | Asserts | Reintroduced defect gives |
+|---|---|---|
+| SDF-02 catalog sweep | no SECURITY DEFINER function is PUBLIC-executable | psql exit **3**, `ERROR: SDF-02 violation: ... record_finding(...)` |
+| guard posture | `findings_guard` is still SECURITY DEFINER and still attached | exception on either |
+| guard still fires | a forbidden transition is still refused after the revoke | exception if the revoke disabled the invariant |
+
+The equivalent blocks in `0007` and `0008` exist but have not been enumerated
+here, so no count is given for them.
 
 ---
 
@@ -146,24 +195,75 @@ total.
 | db / auth / role / http | ✅ | ✅ | — | — | — | — |
 | reconcile DB 13 | ✅ | ✅ | — | — | — | — |
 | findings DB 28 | ✅ | ✅ at `c8a670f` | — | — | — | — |
+| escalation DB 26 | ✅ | ⏳ not yet verified | — | — | — | — |
 | LiteSVM 82 | ✅ | ✅ at `c8a670f` | ✅ | — | — | — |
-| harness unit 7 | ✅ | ✅ | — | — | — | — |
+| harness unit 10 | ✅ | ⏳ not yet verified | — | — | — | — |
 | RPC scenarios 34 | ❌ impossible | ✅ | — | ✅ | ✅ | 🔴 **never** |
+| **`rpc_core_plugins` 13 (R1-a)** | ❌ impossible | ⏳ **never executed** | — | ⏳ | ⏳ | 🔴 **never** |
 
 **Level E — genuine upgradeable-loader deployment — has never been attempted**
 and is blocked by F-10. Level F is real and is reported against level D
 (genesis preload), not E.
 
-### 5.1 CI verification gap
+### 5.1 Exact CI state, per commit
 
-Resolved once the API rate limit reset. **Runs #11 (`cfabdba`), #12
-(`007d117`) and #13 (`c8a670f`) all completed successfully.** Run #13 is 6
-jobs, **97/97 steps**, and verifies the S1-3 lifecycle (`database` 33/33) and
-R1-b (`program-runtime`, guard requires 9 binaries and ≥82 passed).
+Retrieved from the GitHub Actions API on **2026-12-02**. The repository has
+**16 workflow runs in total**. Branch `security/closure-phase`, workflow
+`verify`.
 
-**Still unverified:** `715d919`, `5649d18`, `bd76d27` — run **#14** was **in
-progress** at time of writing and is not claimed as green. It carries the
-RLS-1 fix.
+| Commit | Run # | Run id | Conclusion | Jobs | Steps |
+|---|---:|---|---|---|---|
+| `cfabdba` | 11 | 46711778225 | success | 6/6 | — |
+| `007d117` | 12 | 46713422738 | success | 6/6 | — |
+| `c8a670f` | 13 | 46713470428 | success | 6/6 | — |
+| **`bd76d27`** | **14** | **46716520422** | **success** | **6/6** | **97/97** |
+| **`47991b7`** | **15** | **46716760775** | **success** | **6/6** | **97/97** |
+| **`715d919`** | — | — | **NO RUN EXISTS** | — | — |
+| **`5649d18`** | — | — | **NO RUN EXISTS** | — | — |
+| **`b4089d1`** (current HEAD) | — | — | **NO RUN EXISTS** | — | — |
+
+Per-job breakdown, identical for runs 14 and 15:
+
+| Job | Conclusion | Steps |
+|---|---|---|
+| `backend-unit` | success | 10/10 |
+| `program` | success | 12/12 |
+| `program-runtime` | success | 10/10 |
+| `database` | success | 33/33 |
+| `audit` | success | 12/12 |
+| `validator` | success | 20/20 |
+
+`10 + 12 + 10 + 33 + 12 + 20 = 97`.
+
+**Three commits have never been tested by CI, and this is stated rather than
+glossed:**
+
+* **`715d919` and `5649d18`** were intermediate commits inside a push whose
+  tip was `bd76d27`. GitHub Actions runs the workflow once per push event, for
+  the tip only, so no run was ever created for them. Their *content* is
+  included in run #14, because `bd76d27` contains it — but **no run tested
+  those trees as such**, and the run that covers their content is #14, not a
+  run of their own.
+* **`b4089d1`**, the current HEAD, is pushed to `origin/security/closure-phase`
+  and **has no run at all**: `GET /actions/runs?head_sha=b4089d1…` returns
+  `total_count: 0`, and nothing is queued or in progress. The RES-4 escalation
+  lifecycle is therefore **unverified on Linux**, and the escalation suite's
+  row in the table above says so.
+
+An earlier revision of this document said "run #14 was in progress at time of
+writing" and listed `bd76d27` as unverified. Run #14 has since completed
+successfully, so `bd76d27` is verified; the two commits that remain unverified
+are `715d919` and `5649d18`, and they are unverified because **no run was ever
+created**, not because a run failed. That is a different claim and the previous
+wording did not make it.
+
+### 5.2 Build artifact
+
+`target/deploy/phew_lock.so` SHA-256
+`ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`,
+447,888 bytes — **unchanged** from the baseline. Nothing in this iteration
+touched `programs/`, so the on-chain artifact is byte-identical and the whole
+level-C/D/F evidence set still describes the same program.
 
 ---
 
@@ -171,18 +271,21 @@ RLS-1 fix.
 
 ```bash
 cd backend
-export DATABASE_URL=postgres://user@host:port/db     # 0000-0007 applied
-npm test              # 183        npm run test:db        # 18
-npm run test:auth     # 29         npm run test:role      # 13
-npm run test:http     # 23         npm run test:reconcile # 13
-npm run test:findings # 28
+export DATABASE_URL=postgres://user@host:port/db     # 0000-0009 applied
+npm test              # 183        npm run test:db         # 18
+npm run test:auth     # 29         npm run test:role       # 13
+npm run test:http     # 23         npm run test:reconcile  # 13
+npm run test:findings # 28         npm run test:escalation # 26
 psql -f drizzle/tests/0004_authz_test.sql             # 14 PASS
 psql -f drizzle/tests/0006_runtime_role_test.sql      #  8 PASS
 npm run preflight:db                                  # 23 checks
+# preflight must be run as phew_api_login, not as the owner: as the owner it
+# reports 23 checks / 17-18 failures, which is the negative control, not a bug.
 
 cd ../tests/integration && cargo test                 # 82 across 9 binaries
-cd ../validator && cargo test --lib                   #  7
-# RPC scenarios require a running validator; they FAIL loudly without one.
+cd ../validator && cargo test --lib                   # 10
+# The 47 RPC scenarios require a running validator. They FAIL loudly without
+# one - no skip path - so a green run cannot mean they did not execute.
 ```
 
 ---
@@ -191,12 +294,21 @@ cd ../validator && cargo test --lib                   #  7
 
 | Category | Count | Level |
 |---|---:|---|
-| **Test-runner tests executed locally** | **396** | A |
-| Test-runner tests executed in CI only | 34 | B, D, F |
-| **Distinct tests** | **430** | |
+| **Test-runner tests executed locally** | **425** | A |
+| Test-runner tests executable in CI only, already executed there | 34 | B, D, F |
+| Test-runner tests written but **never executed anywhere** | **13** | — |
+| **Distinct tests** | **472** | |
 | SQL assertion lines | 22 | A, B |
-| Preflight check executions | 46 (23 × 2) | A, B |
+| Migration-embedded verification blocks (0009 only, enumerated) | 3 | A, B |
+| Preflight check executions | 46 (23 × 2 directions) | A, B |
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**396 is the official local total. 434 is retracted. 418 is superseded.**
+**425 is the official local total**, measured 2026-12-02.
+Superseded figures, kept so the trail is auditable: **434** retracted (not
+reconstructable), **418** superseded (folded 22 SQL assertions into the test
+total), **396** superseded (correct at the time, before RES-4 and R1-a),
+**420** superseded (before the 2 catalog tests and the 3 encoding tests).
+
+**13 of the 472 distinct tests have never run.** They are the R1-a suite, and
+they are the reason R1 stays `MITIGATED`.

@@ -743,3 +743,180 @@ mod tests {
         b.iter().map(|x| format!("{x:02x}")).collect()
     }
 }
+
+// ══════════════════════════════════ mpl-core plugins (R1-a, level F) ════
+//
+// Same encodings as `tests/integration/src/lib.rs`, read from the pinned
+// crate source rather than guessed:
+//   mpl-core-0.12.1/src/generated/instructions/add_plugin_v1.rs     disc 2
+//   mpl-core-0.12.1/src/generated/instructions/update_plugin_v1.rs  disc 6
+//   mpl-core-0.12.1/src/generated/types/plugin.rs                   variant order
+//   mpl-core-0.12.1/src/generated/types/plugin_authority.rs         None/Owner/UpdateAuthority/Address
+//
+// Variant indices used here:
+//   1 FreezeDelegate{frozen:bool}   3 TransferDelegate{}   5 PermanentFreezeDelegate{frozen}
+//   6 Attributes (what create_token_lock attaches)
+//   7 PermanentTransferDelegate{}   8 PermanentBurnDelegate{}
+
+/// `Plugin::FreezeDelegate { frozen }` — owner-managed; blocks `TransferV1`.
+pub fn plugin_freeze_delegate(frozen: bool) -> Vec<u8> {
+    vec![1u8, u8::from(frozen)]
+}
+
+/// `Plugin::TransferDelegate {}` — owner-managed, empty struct.
+pub fn plugin_transfer_delegate() -> Vec<u8> {
+    vec![3u8]
+}
+
+/// `Plugin::PermanentTransferDelegate {}` — authority-managed. The dangerous
+/// one: this delegation could move the asset, and the asset is the redemption
+/// credential.
+pub fn plugin_permanent_transfer_delegate() -> Vec<u8> {
+    vec![7u8]
+}
+
+/// `Plugin::PermanentBurnDelegate {}` — authority-managed. Burning the asset
+/// destroys the only credential able to redeem.
+pub fn plugin_permanent_burn_delegate() -> Vec<u8> {
+    vec![8u8]
+}
+
+/// `Plugin::PermanentFreezeDelegate { frozen }` — authority-managed.
+pub fn plugin_permanent_freeze_delegate(frozen: bool) -> Vec<u8> {
+    vec![5u8, u8::from(frozen)]
+}
+
+/// `AddPluginV1` (discriminator 2).
+///
+/// Account order from the generated client: asset(w), collection (writable
+/// when present, else the Core program id as a readonly placeholder),
+/// payer(w,signer), authority(readonly,signer) or placeholder, system_program,
+/// log_wrapper or placeholder.
+pub fn add_plugin_ix(
+    asset: &Address,
+    collection: Option<&Address>,
+    payer: &Address,
+    authority: &Address,
+    plugin: Vec<u8>,
+) -> Instruction {
+    let core = addr(CORE_ID);
+    let mut data = vec![2u8];
+    data.extend_from_slice(&plugin);
+    data.push(0); // init_authority: Option<PluginAuthority>::None
+    Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            match collection {
+                Some(c) => AccountMeta::new(*c, false),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new(*payer, true),
+            AccountMeta::new_readonly(*authority, true),
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data,
+    }
+}
+
+/// `UpdatePluginV1` (discriminator 6). Same account shape as `AddPluginV1`.
+pub fn update_plugin_ix(
+    asset: &Address,
+    collection: Option<&Address>,
+    payer: &Address,
+    authority: &Address,
+    plugin: Vec<u8>,
+) -> Instruction {
+    let core = addr(CORE_ID);
+    let mut data = vec![6u8];
+    data.extend_from_slice(&plugin);
+    Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            match collection {
+                Some(c) => AccountMeta::new(*c, false),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new(*payer, true),
+            AccountMeta::new_readonly(*authority, true),
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data,
+    }
+}
+
+/// `BaseCollectionV1.update_authority`: 1 byte key discriminator, then 32.
+pub fn decode_collection_update_authority(d: &[u8]) -> Result<Address, String> {
+    if d.len() < 33 {
+        return Err(format!("not a Core collection: {} bytes", d.len()));
+    }
+    Ok(key_at(d, 1))
+}
+
+/// mpl-core error discriminants observed by these tests, from
+/// `generated/errors/mpl_core.rs` in declaration order.
+pub mod core_err {
+    /// "Invalid Authority" — what an authority-managed plugin add returns for
+    /// a caller that is not the update authority, and what a frozen transfer
+    /// returns in practice.
+    pub const INVALID_AUTHORITY: u32 = 9;
+    /// "Cannot transfer a frozen asset" — the dedicated code, which mpl-core
+    /// does not actually use for the frozen-transfer case.
+    pub const FROZEN_TRANSFER: u32 = 10;
+    /// "Neither the asset or any plugins have approved this operation"
+    pub const NO_APPROVAL: u32 = 26;
+}
+
+#[cfg(test)]
+mod plugin_encoding_tests {
+    use super::*;
+
+    /// Golden vectors for the R1-a encodings. These are Borsh enum
+    /// discriminants read from `mpl-core-0.12.1`, and they are the kind of
+    /// constant that is silently wrong: an off-by-one variant index produces a
+    /// well-formed instruction that adds the WRONG plugin, and a test
+    /// asserting "the add was refused" would still pass. Pinned so a drift is
+    /// a failure here rather than a false negative there.
+    #[test]
+    fn plugin_variant_indices_match_the_pinned_crate() {
+        assert_eq!(plugin_freeze_delegate(false), vec![1, 0]);
+        assert_eq!(plugin_freeze_delegate(true), vec![1, 1]);
+        assert_eq!(plugin_transfer_delegate(), vec![3]);
+        assert_eq!(plugin_permanent_freeze_delegate(true), vec![5, 1]);
+        assert_eq!(plugin_permanent_transfer_delegate(), vec![7]);
+        assert_eq!(plugin_permanent_burn_delegate(), vec![8]);
+    }
+
+    #[test]
+    fn plugin_instructions_carry_the_right_discriminator_and_accounts() {
+        let a = addr(CORE_ID); // any valid address; identity is irrelevant here
+        let add = add_plugin_ix(&a, Some(&a), &a, &a, plugin_freeze_delegate(true));
+        // disc 2, plugin, then Option<PluginAuthority>::None.
+        assert_eq!(add.data, vec![2, 1, 1, 0]);
+        assert_eq!(add.accounts.len(), 6);
+        assert!(add.accounts[0].is_writable, "the asset must be writable");
+        assert!(add.accounts[2].is_signer, "the payer must sign");
+        assert!(add.accounts[3].is_signer, "the authority must sign");
+
+        // UpdatePluginV1 has NO trailing authority option.
+        let upd = update_plugin_ix(&a, Some(&a), &a, &a, plugin_freeze_delegate(false));
+        assert_eq!(upd.data, vec![6, 1, 0]);
+        assert_eq!(upd.accounts.len(), 6);
+    }
+
+    #[test]
+    fn collection_update_authority_decodes_at_offset_one() {
+        // BaseCollectionV1 = key(1) || update_authority(32) || ...
+        let mut d = vec![5u8]; // Key::CollectionV1
+        let want = addr(CORE_ID);
+        d.extend_from_slice(want.as_ref());
+        d.extend_from_slice(&[0u8; 16]); // trailing fields
+        assert_eq!(decode_collection_update_authority(&d).unwrap(), want);
+
+        // Too short must be an error, not a panic or a garbage address.
+        assert!(decode_collection_update_authority(&[5u8; 32]).is_err());
+    }
+}

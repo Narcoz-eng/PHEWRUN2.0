@@ -511,3 +511,56 @@ describe('findings actively being worked', () => {
     assert.ok(Number(r!.gap) > 0, 'and it has a fresh future deadline');
   });
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+// The grant posture of the lifecycle's own functions.
+//
+// These assert the CATALOG, not behaviour, and that is the point. 0008 §5b made
+// `findings_guard` SECURITY DEFINER so its audit write would succeed for a
+// non-superuser role — correct and necessary — but PostgreSQL had already
+// granted EXECUTE on it to PUBLIC by default, and an ALTER does not revoke
+// anything. The result was a PUBLIC-executable definer-rights function.
+//
+// None of the 24 escalation tests or 28 findings tests could catch it: the
+// lifecycle behaves identically whether or not PUBLIC holds EXECUTE. Only
+// `scripts/preflight-runtime-credential.mjs` check SDF-02 caught it, and only
+// when run as `phew_api_login`. Migration 0009 fixes it and refuses to apply
+// if it ever recurs; these two tests make it a test failure as well, because a
+// property only one tool checks is a property that stops being checked.
+// ════════════════════════════════════════════════════════════════════════════
+describe('no SECURITY DEFINER function is executable by PUBLIC', () => {
+  it('finds no PUBLIC-executable definer function anywhere in the schema', async () => {
+    const rows = await owner<{ sig: string }[]>`
+      SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS sig
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public'
+         AND p.prosecdef
+         AND has_function_privilege('public', p.oid, 'EXECUTE')
+       ORDER BY 1`;
+    assert.deepEqual(
+      rows.map((r) => r.sig),
+      [],
+      'a SECURITY DEFINER function executable by PUBLIC is a privilege-escalation ' +
+        'surface; REVOKE ALL ... FROM PUBLIC and grant EXECUTE to named roles',
+    );
+  });
+
+  it('keeps findings_guard both SECURITY DEFINER and attached', async () => {
+    // The revoke must not have been achieved by undoing 0008 §5b, and must not
+    // have detached the trigger. Either would turn a hardening change into the
+    // removal of the invariant it protects.
+    const [g] = await owner<{ secdef: boolean; attached: boolean }[]>`
+      SELECT p.prosecdef AS secdef,
+             EXISTS (SELECT 1 FROM pg_trigger t
+                      WHERE t.tgrelid = 'reconciliation_findings'::regclass
+                        AND NOT t.tgisinternal
+                        AND t.tgfoid = p.oid) AS attached
+        FROM pg_proc p
+        JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = 'findings_guard'`;
+    assert.ok(g, 'findings_guard must exist');
+    assert.equal(g!.secdef, true, 'findings_guard must stay SECURITY DEFINER (0008 §5b)');
+    assert.equal(g!.attached, true, 'findings_guard must stay attached to the table');
+  });
+});
