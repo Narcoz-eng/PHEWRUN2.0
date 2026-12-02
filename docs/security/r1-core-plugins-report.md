@@ -8,7 +8,7 @@ conflated:
 | | level | where | tests | executed? |
 |---|---|---|---|---|
 | **R1 core** | **C** - in-process SVM, real mainnet mpl-core binary | `tests/integration/tests/coreplugins.rs` | **21** | **yes** - locally and on Linux CI |
-| **R1-a** | **D/F** - a real cluster over JSON-RPC, genesis-preloaded program | `tests/validator/tests/rpc_core_plugins.rs` | **13** | **written and compiled; NOT executed** - see section 0 |
+| **R1-a** | **D/F** - a real cluster over JSON-RPC, genesis-preloaded program | `tests/validator/tests/rpc_core_plugins.rs` | **13** | **YES - 13 passed, 0 failed, run #18** - see section 0 |
 
 Dates: level C 2026-12-01 - R1-a suite written 2026-12-02 -
 commit `b4089d1` (R1-a added on top) -
@@ -18,10 +18,13 @@ dumped from mainnet (`51d41542456639a0...`, 848,320 bytes, slot 455,005,931)
 
 ---
 
-## 0. R1-a - status of the real-validator suite
+## 0. R1-a - EXECUTED on a real validator
 
-`tests/validator/tests/rpc_core_plugins.rs` exists, compiles with no errors and
-no warnings, and declares 13 tests:
+`tests/validator/tests/rpc_core_plugins.rs` declares 13 tests, and **all 13
+executed and passed** against a real cluster in CI run #18. The scenario-level
+evidence matrix is section 0.1; the run-level evidence is immediately below it.
+
+The 13 tests:
 
 ```
 f1_the_production_asset_is_plugin_bearing_on_a_real_cluster
@@ -39,8 +42,111 @@ f12_a_failed_redemption_changes_no_state_at_all
 f13_two_redemptions_in_one_transaction_roll_back_entirely
 ```
 
-**It has not run.** `solana-test-validator` cannot start on the Windows
-development host; re-confirmed on 2026-12-02:
+### 0.1 Scenario-to-test-to-evidence matrix
+
+The 13 intended scenarios, the test that carries each, what the test actually
+asserts, and — stated separately — whether the assertion proves the claimed
+property or only something weaker. Every row executed in run #18
+(46949977675, `9390035`).
+
+| # | Scenario | Test | What is actually asserted | Proves the claim? |
+|---|---|---|---|---|
+| 1 | Production Attributes-bearing asset creation | `f1` | raw account length **> 120 bytes** read over RPC (a bare `BaseAssetV1` with this name/uri is ~100); `asset.owner == depositor`; vault == 250,000; `amount_received == 250,000`; status ACTIVE; `position.asset == asset` | **Yes**, indirectly. The length is the only observable proof plugin data exists without deserialising the registry — which is the very code path R25 makes unsafe. It does **not** assert the plugin is specifically `Attributes`; that is asserted at level C by `r1_1` against the same program. |
+| 2 | Account growth preserving the owner read | `f3` | three measured lengths `len1 < len2 < len3` after adding `FreezeDelegate` then `TransferDelegate`; `asset.owner` **identical** across all three layouts; then a full redemption pays 120,000 and sets REDEEMED | **Yes.** This is the core R1 hazard: if `BaseAssetV1` were length-sensitive the owner field would move. Three distinct layouts, one owner value, and a payout that lands correctly in the third. |
+| 3 | Frozen NFT cannot transfer but can still redeem | `f4` | `AddPluginV1 FreezeDelegate{frozen:true}` succeeds; `TransferV1` is refused with mpl-core `9` or `10`; `asset.owner` unchanged; **then redemption pays 200,000/200,000 and empties the vault** | **Yes**, and this is the sharpest result in the suite. It is the measurement of invariant I8/I14: a metadata-layer freeze must not be able to strand principal. |
+| 4 | Unfrozen control transfer | `f5` | identical plugin with `frozen:false`; `TransferV1` **succeeds**; ownership moves to the buyer | **Yes**, and it is load-bearing. Without it, `f4`'s refusal could be the plugin's *presence*, the account order or the signer set. One bit differs between `f4` and `f5`, so the refusal is attributable to the flag. |
+| 5 | Freeze/thaw | `f6` | freeze → `TransferV1` refused with some `ForeignCustom`; `UpdatePluginV1` thaw; → `TransferV1` succeeds and ownership moves | **Yes.** Shows the block is a reversible state rather than a permanent property of the asset. |
+| 6 | Transfer changes the claim owner | `f7` | `TransferDelegate` added; `TransferV1` succeeds; `asset.owner == buyer`; **terms untouched** (`amount_received == 160,000`, ACTIVE, vault still 160,000) | **Yes**, and it separates the two ownerships the brief asks about: the **asset** moved, the **financial claim** followed it, and the **terms** did not change. |
+| 7 | Former owner cannot redeem | `f7` (same test) | redemption by the former owner refused with program `6000` `NotAssetOwner`; then redemption by the new owner pays the full 160,000 to the buyer's ATA and empties the vault | **Yes.** The positive and negative are in one test against one position, so there is no possibility of the refusal and the payout describing different states. |
+| 8 | Double redemption rejected | `f8` | first redemption pays 110,000; second refused with program `6005` `AlreadyRedeemed`; balance asserted **unchanged after the refusal** | **Yes.** The balance re-check is what distinguishes "rejected" from "rejected but paid anyway". |
+| 9 | Permanent delegate refused — owner | `f9` | the asset's **owner** attempts `AddPluginV1` for `PermanentTransferDelegate` (7), `PermanentBurnDelegate` (8) and `PermanentFreezeDelegate` (5); each refused with a `ForeignCustom` | **Yes** for the three variants named. Not a claim about the other 16. |
+| 10 | Permanent delegate refused — stranger | `f9` (same test) | a funded **stranger** attempts the same three; each refused. Then the asset is confirmed unchanged and still redeemable by its owner | **Yes.** The post-attempt redemption matters: it shows the failed attacks left the position usable, not merely unexploited. |
+| 11 | Owner-managed control for the authority class | `f10` | **same caller, same accounts, same instruction**: owner-managed `FreezeDelegate` **accepted**; authority-managed `PermanentTransferDelegate` refused with exactly mpl-core `9` `INVALID_AUTHORITY` | **Yes**, and this is what makes rows 9–10 meaningful. Without it those refusals could be a generic authorization failure, a wrong signer or a bad account order. Here only the plugin's **authority class** differs, so the refusal is attributable to the authority model. |
+| 12 | Crossed asset/position rejected | `f11` | two independent locks; asset A with position B **and** asset B with position A; both refused by an **Anchor** constraint (`Reject::Anchor(_)`, i.e. `ConstraintSeeds`); both vaults asserted intact at 100,000 and 200,000 | **Yes**, and the assertion on the *class* of rejection is deliberate: an Anchor seeds failure means the PDA could not derive, which is structural, rather than a program-level check that could be deleted. |
+| 13 | Atomicity of failed operations | `f12`, `f13` | `f12`: redemption while still locked refused `6004`; vault, claimant ATA, **asset byte length**, `asset.owner` and the **entire position struct** all equal to their pre-attempt values. `f13`: two redemptions in one transaction → `6005`, the first transfer **rolls back** (vault refilled, status ACTIVE), then a genuine redemption succeeds | **Yes.** `f12` includes the asset length and the full struct, so a partial write would be caught. `f13` is a real transaction rollback on a real banking stage, which is precisely what level C could not establish. |
+
+#### What the matrix does not claim
+
+* **Plugin coverage is 6 of 19.** Rows 9–11 cover three permanent delegates;
+  rows 2–7 cover `FreezeDelegate`, `TransferDelegate` and `Attributes`. The
+  other **13 variants and all 4 external plugin adapters are untested** —
+  section 4.1 names them. No row above should be read as coverage of a variant
+  it does not name.
+* **Row 1 infers rather than decodes.** It measures account length, not the
+  plugin registry's contents, because decoding the registry is the R25 path.
+  The `Attributes` plugin's identity is established at level C.
+* **Rows 9–10 do not prove a permanent delegate would be harmful if attached.**
+  They prove it cannot be attached. The harm is argued (a permanent transfer
+  delegate could move the redemption credential) and not demonstrated, because
+  demonstrating it would require attaching one.
+* **Independent review has not happened.** Every row above was written by the
+  same author as the test it describes, which is the weakest part of this
+  matrix and the reason R1 stays `MITIGATED`.
+
+---
+
+### EXECUTED, run #18, 2026-12-02
+
+```
+Running tests/rpc_core_plugins.rs
+  (target/debug/build/phew-validator-tests/28901c7a1487189d/out/rpc_core_plugins-28901c7a1487189d)
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;
+             finished in 82.41s
+```
+
+| | |
+|---|---|
+| Run | **#18**, id **46949977675** |
+| Commit | **`9390035d4ae3bef2d3a67cd390de0d490a76ea9c`** |
+| Job | `validator`, **success** |
+| Result | **13 passed / 0 failed / 0 ignored / 0 measured / 0 filtered out** |
+| Wall time | **82.41 s** for 13 tests, single-threaded, against a real cluster |
+| Source | the `validator harness suite totals` notice annotation, readable without an authenticated GitHub session |
+
+**Nothing was skipped, ignored or filtered.** `0 ignored` and `0 filtered out`
+come from the runner's own line, and the harness has no skip path: it panics
+when the cluster is unreachable rather than passing vacuously.
+
+The job's earlier steps establish that the tests ran against the real thing.
+Each is a separate green step of run #18:
+
+| Step | What it establishes |
+|---|---|
+| `hash the deployable artifact and check it against the baseline` | the `.so` under test is `ad9ffb02...`, the approved artifact |
+| `dump real mainnet programs` | mpl-core and Token-2022 are the real mainnet binaries, not stubs |
+| `start solana-test-validator` | a real cluster is up, with a real banking stage |
+| `confirm the programs are deployed and executable on the cluster` | all three programs present and executable |
+| `assert the deployed program is executable and matches the artifact` | the cluster runs the hashed artifact, not a stale build |
+| `build the RPC scenario harness` | the test binary was built |
+| `RPC scenario harness against the real validator` | the test binary was invoked |
+| `assert the harness actually ran every suite` | `rpc_core_plugins` appears in the output **and** the total is >= 57 |
+
+That last step is what makes the claim falsifiable: it requires the binary **by
+name**, so a suite silently dropped from the run fails the job rather than
+passing quietly.
+
+Suite totals from the same annotation:
+
+| Binary | Passed | Time |
+|---|---:|---:|
+| `src/lib.rs` unit tests | 10 | 0.00 s |
+| `rpc_adversarial.rs` | 13 | 70.04 s |
+| `rpc_compute.rs` | 1 | 9.08 s |
+| `rpc_concurrency.rs` | 3 | 21.34 s |
+| **`rpc_core_plugins.rs`** | **13** | **82.41 s** |
+| `rpc_lifecycle.rs` | 7 | 62.74 s |
+| `rpc_token2022.rs` | 10 | 51.15 s |
+| **total** | **57** | **~296 s** |
+
+`10 + 13 + 1 + 3 + 13 + 7 + 10 = 57`, 0 failed in every binary.
+
+**Why this took three runs.** The suite was written at `dea164d` and executed
+at `9390035`. Run #16 (`b4089d1`) failed in two unrelated jobs; run #17
+(`dea164d`) failed at **startup** with zero jobs, from duplicate YAML keys that
+`yaml.safe_load` accepted. Neither failure touched this suite, and neither is
+claimed as evidence for it. Only run #18 executed it.
+
+**Local execution remains impossible**, unchanged:
 
 ```
 thread 'main' panicked at validator/src/bin/solana-test-validator.rs:119:86:
@@ -50,14 +156,9 @@ called `Result::unwrap()` on an `Err` value:
 ```
 
 `1314` is `ERROR_PRIVILEGE_NOT_HELD`: the validator creates a symlink in its
-ledger directory, which this host does not permit without administrator rights
-or Developer Mode. The suite is therefore **WRITTEN + COMPILED**, and nothing
-stronger may be claimed for it until the Linux CI `validator` job executes it.
-
-The CI accounting gate was raised in the same change: the job now requires the
-binary `rpc_core_plugins` to appear in the run **and** the harness total to be
-`>= 57` (47 scenario tests + 10 harness unit tests), up from `>= 41`. A run that
-silently skips the new binary fails the job.
+ledger directory, which this Windows host does not permit without
+administrator rights or Developer Mode. R1-a is therefore evidence level
+**B + D + F** and **not A**, and the inventory counts it as CI-only.
 
 What the level-F suite adds over level C - the reasons it is not a duplicate:
 
@@ -217,7 +318,7 @@ as the brief requires:
 
 | ID | Gap | Why it matters |
 |---|---|---|
-| **R1-a** | **No real-validator *execution*.** The 21 level-C tests run in LiteSVM, which uses the real mainnet mpl-core binary - so plugin behaviour is genuine - but it has no banking stage, no loader and no real compute metering. A 13-test level-F suite now exists and compiles but **has not run**; see section 0. | the standing rule is that LiteSVM must not replace validator tests, and a suite that merely compiles has not replaced them either |
+| **R1-a** | **CLOSED as a gap.** The 13-test level-F suite executed on a real cluster in run #18 (`9390035`): 13 passed, 0 failed, 0 ignored, 0 filtered, 82.41 s. What remains is **independent review**, which is R1's closure gate rather than an R1-a gap. | - |
 | **R1-b** | **6 of the 19 `Plugin` variants exercised.** The table in section 4.1 names all nineteen and marks which six. The 4 external plugin adapters are a separate gap, R1-c. | the three permanent delegates ARE now covered - executed at level C, written at level F - and those are the ones that could move or burn an asset out from under a holder |
 | **R1-c** | **External plugin adapters never tested** (Oracle, AppData, LinkedAppData, DataSection). An Oracle adapter can reject lifecycle events, which is the Core-side analogue of a Token-2022 `TransferHook`. | could make the NFT untransferable by third-party decision |
 | **R1-d** | **R25 is untouched.** `mpl_core::hooked::{Asset::deserialize, Collection::deserialize, registry_records_to_plugin_list}` exceed the 4 KB SBF frame. The program avoids them by using `BaseAssetV1`, and these tests confirm the avoidance works — they do **not** prove the overflow is unreachable, and R25 is still unreported upstream. | a future refactor that reaches for `mpl_core::Asset` would hit it |
@@ -233,7 +334,7 @@ index **is** the Borsh discriminator.
 | # | variant | level C (executed) | level F (written) | authority class |
 |---|---|---|---|---|
 | 0 | `Royalties` | no | no | update authority |
-| 1 | `FreezeDelegate` | **yes** | **yes** - f3, f4, f5, f6, f8, f10, f12 | owner |
+| 1 | `FreezeDelegate` | **yes** | **yes, executed** - f3, f4, f5, f6, f8, f10, f12 | owner |
 | 2 | `BurnDelegate` | no | no | owner |
 | 3 | `TransferDelegate` | **yes** | **yes** - f3, f7, f13 | owner |
 | 4 | `UpdateDelegate` | no | no | update authority |
@@ -274,18 +375,21 @@ as one.
 |---|---|---|
 | R1 severity | Critical | **Critical** (unchanged) |
 | R1 status | `OPEN` - runtime PoC never executed | **`MITIGATED`** |
-| Evidence | none | level C: **21 tests executed**, LiteSVM, real mpl-core 0.12.1 binary. level F: **13 tests written and compiled, not executed** |
-| Closure criteria | - | **R1-a executed and green on CI**, plus **independent review** of both suites |
+| Evidence | none | level C: **21 tests executed**, LiteSVM, real mpl-core 0.12.1 binary. level **F: 13 tests executed**, run #18 / `9390035`, 13 passed 0 failed |
+| Closure criteria | - | ~~R1-a executed and green on CI~~ **MET at run #18**; **independent review** of both suites **NOT met** |
 
-**Not `CLOSED`, and not advanced by writing R1-a.** Closure requires:
+**Not `CLOSED`.** Closure required two things:
 
-1. the Linux CI `validator` job to execute `rpc_core_plugins` and report it
-   green, with the run id and commit SHA recorded in this document;
-2. independent review of what those 13 tests actually assert.
+1. ~~the Linux CI `validator` job to execute `rpc_core_plugins` and report it
+   green, with the run id and commit SHA recorded here~~ - **MET.** Run #18,
+   id 46949977675, commit `9390035`, 13 passed / 0 failed / 0 ignored /
+   0 filtered, 82.41 s. Section 0.
+2. **independent review of what those 13 tests actually assert** - **NOT MET.**
 
-A finding is not closed because a test was added, nor because a test passed in
-LiteSVM, nor because a suite compiles. Until (1) lands, this document's own
-claim about R1-a is "written" - and section 0 says exactly that.
+R1 therefore stays **`MITIGATED`**. The remaining gate is review by someone who
+did not write the tests, and R1-b's 13 untested plugin variants are still
+untested. A finding is not closed because its tests went green; it is closed
+when someone else agrees the tests prove what they claim.
 
 ---
 

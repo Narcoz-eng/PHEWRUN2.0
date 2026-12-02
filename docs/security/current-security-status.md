@@ -19,12 +19,12 @@ Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`bd76d27`**
 
 | | Level | State |
 |---|---|---|
-| **A** | Windows local execution | ✅ **425** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
-| **B** | Linux CI execution | ✅ **all 6 jobs, 97/97 steps** at `bd76d27` (run #14) and `47991b7` (run #15). ⚠️ `b4089d1` and `dea164d` **not yet verified** — see 2.2 |
+| **A** | Windows local execution | ✅ **427** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
+| **B** | Linux CI execution | ✅ **all 6 jobs green at `9390035`** (run **#18**, id 46949977675). Also green at `bd76d27` (#14) and `47991b7` (#15). The two held commits are docs-only and provably identical in every executable path — see 2.2 |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
 | **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact |
 | **E** | **Genuine upgradeable-loader deployment** | 🔴 **BLOCKED by F-10. Never attempted.** |
-| **F** | Full real-validator lifecycle over RPC | ✅ 34/34 scenarios — **against D, not E**. ⚠️ the **13 R1-a plugin scenarios are written and compiled but have never executed** |
+| **F** | Full real-validator lifecycle over RPC | ✅ **47/47 scenarios, run #18** — **against D, not E**. Includes **R1-a 13/13 in 82.41 s** |
 | **G** | Independent external audit | ❌ **nothing** |
 
 **D and E are different things.** `--bpf-program` preloads a program account
@@ -47,12 +47,12 @@ for.**
 | HTTP integration | 23 | ✅ | ✅ |
 | reconciliation vs real Postgres | 13 | ✅ | ✅ |
 | **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ✅ at `c8a670f` |
-| **RES-4 escalation lifecycle vs real Postgres**, as the real non-superuser roles | **26** | ✅ | ⏳ not yet verified |
-| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **82** | ✅ | ✅ at `c8a670f` |
-| validator harness unit | **10** | ✅ | ⏳ not yet verified |
-| **Total executed locally (test-runner tests)** | **425** | **0 failures** | |
+| **RES-4 escalation lifecycle vs real Postgres**, as the real non-superuser roles | **26** | ✅ | ✅ **run #18** |
+| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **84** | ✅ | ✅ at `c8a670f` for 82; a19/a20 not yet in CI |
+| validator harness unit | **10** | ✅ | ✅ **run #18**, 10 passed |
+| **Total executed locally (test-runner tests)** | **427** | **0 failures** | |
 
-`183 + 18 + 29 + 13 + 23 + 13 + 28 + 26 = 333`, then `333 + 82 + 10 = 425`.
+`183 + 18 + 29 + 13 + 23 + 13 + 28 + 26 = 333`, then `333 + 84 + 10 = 427`.
 Measured 2026-12-02 against a local PostgreSQL 17.6 with migrations
 `0000`–`0009` applied.
 
@@ -61,17 +61,23 @@ Not in the local total, because they cannot run on this host (`OS error
 
 | Suite | Count | Executed? |
 |---|---|---|
-| validator RPC scenarios — lifecycle 7, token2022 10, adversarial 13, concurrency 3, compute 1 | 34 | ✅ in CI at `bd76d27` / `47991b7` |
-| **validator RPC core-plugin scenarios (R1-a)** | **13** | 🔴 **never, anywhere** |
+| validator RPC scenarios — lifecycle 7, token2022 10, adversarial 13, concurrency 3, compute 1 | 34 | ✅ in CI at `bd76d27`, `47991b7`, **`9390035` (#18)** |
+| **validator RPC core-plugin scenarios (R1-a)** | **13** | ✅ **run #18, 13 passed / 0 failed / 0 ignored / 0 filtered, 82.41 s** |
 
-`425 + 47 = 472` distinct tests, of which **459 have executed at least once**
-and **13 have not**. The 13 are the R1-a suite; they are written, they compile
-with no warnings, and they are the reason R1 stays `MITIGATED`.
+`427 + 47 = 474` distinct tests, **all of which have now executed at least
+once**, with 0 failures. The 13 R1-a tests that had executed nowhere ran in
+run #18.
 
-Two suites also changed size since the previous revision of this document,
-and both increases are new tests rather than recounts: `test:escalation`
-24 → 26 (two catalog tests for the SDF-02 defect) and validator harness unit
-7 → 10 (three golden-vector tests for the mpl-core plugin encodings).
+R1 nevertheless stays `MITIGATED`: its closure gate was never execution alone,
+but independent review of what the 13 tests assert, plus R1-b's 13 untested
+plugin variants.
+
+Three suites changed size since the previous revision, and every increase is
+new tests rather than a recount: `test:escalation` 24 → 26 (two catalog tests
+for the SDF-02 defect), validator harness unit 7 → 10 (three golden-vector
+tests for the mpl-core plugin encodings), and LiteSVM `adversarial.rs` 13 → 15
+(two invariants that had **no test at all** — see
+[`invariant-register.md`](invariant-register.md)).
 
 The SQL assertion scripts, counted in their own category below: authorization
 model `0004` 14 PASS, runtime role + SECDEF audit `0006` 8 PASS.
@@ -109,6 +115,7 @@ workflow runs; branch `security/closure-phase`, workflow `verify`.
 | **#15** | 46716760775 | `47991b7` | ✅ **success, 97/97** | same six jobs, same step counts |
 | **#16** | 46946584164 | `b4089d1` | 🔴 **failure**, 4/6 jobs | RES-4. `database` red at step 26 and `audit` red at step 8 — both diagnosed and fixed; see [`test-inventory.md`](test-inventory.md) §5.2 |
 | **#17** | 46948631022 | `dea164d` | 🔴 **startup failure**, 0 jobs | R1-a + the SDF-02 fix. Two `working-directory` keys on one step; `yaml.safe_load` accepted the file, Actions did not. Now guarded by `scripts/check-workflow.py` |
+| **#18** | **46949977675** | **`9390035`** | ✅ **success, 6/6 jobs** | the CI fixes, the R25 repro, the role matrix — **and the first execution of the R1-a suite**: `rpc_core_plugins` 13 passed / 0 failed / 0 ignored / 0 filtered, 82.41 s |
 
 **Correction to the previous revision.** It said "#14 in progress" and listed
 `bd76d27` among the unverified commits. Run #14 has since completed
@@ -125,9 +132,17 @@ What remains unverified is a different and smaller set, for a different reason:
   Run #16 was created minutes later. The RES-4 lifecycle was therefore
   unverified on Linux throughout, and this document said it was green nowhere.
 * **`dea164d`** — R1-a and the SDF-02 fix — produced run #17, which failed
-  **at startup**: zero jobs, zero check runs, no annotation. The 13 R1-a
-  scenarios have therefore still **executed nowhere**, and neither has the
-  RES-4 escalation suite.
+  **at startup**: zero jobs, zero check runs, no annotation.
+* **`9390035`** produced run **#18**, green in all six jobs. This is the run
+  that executed the R1-a suite and the RES-4 escalation suite on Linux for the
+  first time.
+* **`98415d8` and `51b01b4` are local and unpushed**, so no run exists for
+  either. Run #18's evidence is attributed to HEAD **only because the
+  attribution is provable**: `git diff --name-only 9390035 51b01b4` lists four
+  files, all under `docs/`, and the git tree hashes of `programs/`, `backend/`,
+  `tests/`, `.github/`, `scripts/`, `Cargo.toml`, `Cargo.lock` and `deny.toml`
+  are byte-identical between the two. `test-inventory.md` §5.1a shows the
+  hashes so the comparison can be repeated rather than trusted.
 
 The lesson recorded rather than smoothed over: a pushed commit is not a tested
 commit, and in this repository a run can be absent rather than merely pending.
@@ -237,18 +252,19 @@ All four: [`owner-decisions.md`](owner-decisions.md).
 | 1 | the audited artifact is the artifact that will be deployed | 🔴 **blocked by F-10** — the single most important prerequisite, unmet |
 | 2 | reproducible build, pinned toolchain, published hash | ✅ |
 | 3 | threat model and invariants written down | ✅ |
-| 4 | a test suite the auditor can run and extend | ✅ 425 local + 34 CI executed, 0 failures; **13 written and never executed**, declared as such |
+| 4 | a test suite the auditor can run and extend | ✅ **474 distinct, all executed, 0 failures** — 427 local + 47 CI |
 | 5 | known findings disclosed, not hidden | ✅ |
 | 6 | upgrade-authority model decided | 🔴 documented, **not decided** |
 | 7 | database authorization model executed | ✅ both credential directions |
-| 8 | **R1 closed with level-F evidence** | 🟡 `MITIGATED` at level C; the level-F suite now **exists** but has not run, so this prerequisite is unchanged in substance |
+| 8 | **R1 closed with level-F evidence** | 🟡 **level-F evidence now EXISTS and is green** (run #18, 13/13). Still `MITIGATED`: the remaining gate is **independent review**, plus R1-b's 13 untested plugin variants |
 | 9 | **R25 reported upstream** | 🔴 not done, and free |
-| 10 | CI green on the exact commit under audit | 🔴 **not met at HEAD.** Green at `bd76d27` (#14) and `47991b7` (#15). `b4089d1` (#16) failed in two jobs; `dea164d` (#17) failed at startup. Both diagnosed and fixed, neither re-verified yet. §2.2 |
+| 10 | CI green on the exact commit under audit | 🟡 **green at `9390035` (run #18, 6/6).** HEAD is `51b01b4`, two docs-only commits further on, with every executable path proven identical. Not green on HEAD's own SHA, because HEAD is unpushed. §2.2 |
 
 **Recommended order:** F-10 (cheap, unblocks everything), then R25's upstream
-report (free, and now backed by a standalone reproduction), then the D2
-decisions, then R1 at level F — which is now one green CI run plus a review
-away rather than a suite away.
+report (D5, free, and now backed by a standalone reproduction), then the D2
+decisions. **R1 at level F is done** — what it needs now is an independent
+reviewer, which is prerequisite 8 and also prerequisite G, and which no amount
+of further test-writing can supply.
 
 ---
 

@@ -55,15 +55,15 @@ proving the scenario, or the work moved to another milestone.
 | | |
 |---|---|
 | **Severity** | 🔴 Critical |
-| **Status** | **`MITIGATED`** (was `OPEN` since M1) |
+| **Status** | **`MITIGATED`** (was `OPEN` since M1). Level-F evidence complete as of run #18; held open by **independent review**, not by missing tests. |
 | **Component** | `redeem`'s `Account<'info, BaseAssetV1>`; mpl-core 0.12.1 |
 | **Description** | If `BaseAssetV1` mis-deserialised a plugin-bearing asset, `asset.owner` would be read from the wrong offset and the program would pay the wrong party. |
 | **Exploit scenario** | Attacker crafts or mutates a plugin set that shifts the owner field; `redeem` reads an attacker-controlled value as the owner → total vault loss. |
 | **Evidence** | **21 tests, 21 passed**, level **C** — `tests/integration/tests/coreplugins.rs`, `docs/security/r1-core-plugins-report.md`. Production asset measured at **289 bytes** (plugin-bearing); owner read unchanged at 289→301→312 bytes as plugins were added; a **frozen** asset still redeemed 200,000/200,000. **R1-b now addressed:** no permanent delegate (`PermanentTransferDelegate` 7, `PermanentBurnDelegate` 8, `PermanentFreezeDelegate` 5) can be attached - owner and stranger both refused `Custom(9)`, with a same-caller control (owner-managed ACCEPTED vs authority-managed REFUSED) proving it is the plugin's authority class. The structural reason is asserted at runtime: the asset's update authority is the collection, whose update authority is the `config` PDA. |
 | **Key new fact** | `create_token_lock` attaches `Plugin::Attributes` itself, so every production asset is already plugin-bearing — the risk's likelihood is far lower than recorded, and prior suites had been exercising it unknowingly. |
-| **R1-a status** | A 13-test level-F suite now EXISTS: `tests/validator/tests/rpc_core_plugins.rs`, compiling with no warnings. It has **executed nowhere**. `solana-test-validator` cannot start on the development host (`OS error 1314`, `ERROR_PRIVILEGE_NOT_HELD`, re-confirmed 2026-12-02) and the CI runs that would execute it have failed for unrelated reasons — see [`test-inventory.md`](test-inventory.md) §5.1-5.2. **Writing the suite did not advance R1.** |
+| **R1-a status** | **MET.** The 13-test level-F suite executed on a real cluster: run **#18**, id **46949977675**, commit **`9390035`**, job `validator` success — **13 passed, 0 failed, 0 ignored, 0 measured, 0 filtered out, 82.41 s**. The same run proves the cluster was real and running the hashed artifact: separate green steps for the artifact-hash gate, the mainnet program dumps, validator startup, and `assert the deployed program is executable and matches the artifact`. Scenario-to-test-to-evidence matrix: [`r1-core-plugins-report.md`](r1-core-plugins-report.md) §0.1. Local execution remains impossible (`OS error 1314`), so R1-a is level **B+D+F**, not A. |
 | **R1-b disclosure** | corrected. The register previously implied broad plugin coverage; [`r1-core-plugins-report.md`](r1-core-plugins-report.md) §4.1 now names **all 19 `Plugin` variants** with **6 marked exercised and 13 marked untested**, plus the 4 external plugin adapters as R1-c. |
-| **Closure criteria** | **(1)** the level-F suite executes and is green on Linux CI, with the run id recorded, **and (2)** independent review of what those 13 tests assert. **R1-b is met** for the permanent delegates at level C. Neither (1) nor (2) is met. |
+| **Closure criteria** | **(1)** ~~the level-F suite executes and is green on Linux CI, with the run id recorded~~ — **MET, run #18**. **(2)** independent review of what those 13 tests assert — **NOT MET.** **R1-b is met** for the permanent delegates, now at level C **and** F. R1 stays `MITIGATED` on (2) alone, plus R1-b's 13 untested variants. |
 | **Owner** | protocol engineering |
 
 ### R25 — mpl-core `hooked` overflows the SBF stack
@@ -172,6 +172,21 @@ proving the scenario, or the work moved to another milestone.
 | **F-13** | `CLOSED` | chain collection pubkey ≠ DB `collection_id`; join via `collections.core_collection`; unknown collections reported blocked |
 | **F-14** | `MITIGATED` | repair-path duplication fixed (`UPSERT_NFT_OWNER`), covered by the "clean on the second run" test. **The alert path is now covered by S1-3.** |
 | **R26** | `CLOSED` | dev-dependency changed the artifact; three isolated workspaces; artifact hash unchanged across adding `tests/validator` |
+
+### I1 / I11 — two financial invariants that had no test
+
+| | |
+|---|---|
+| **Severity** | 🟡 informational — **no defect was found**; the program behaved correctly in both cases |
+| **Status** | **`CLOSED`** — tested, executed, passing |
+| **How they were found** | building [`invariant-register.md`](invariant-register.md): mapping the existing 82 LiteSVM tests, 47 validator scenarios and 333 backend tests onto 15 financial invariants, then asking which invariants had **no** test. Two did. |
+| **I11 — a redeemed position cannot be redeemed by a NEW owner** | Every prior double-redemption test replayed against the **same** claimant. Nothing covered redeeming and then **selling the emptied NFT** — which is not hypothetical: it is the exact mechanic of risk **R13**. Now `a19_a_redeemed_position_cannot_be_redeemed_again_by_a_new_owner`. Measured: the sale **succeeds** (it must — `redeem` performs no Core CPI, so nothing marks the asset spent), the buyer is the verified current owner, and redemption is refused with **`Custom(6005)` `AlreadyRedeemed`** — *not* `6000` `NotAssetOwner`. The buyer is paid 0, the vault stays empty, and total payout across both owners is exactly par, once. |
+| **Why the error code is the result** | `6005` means the program refused *because the position is spent*, which is the true reason and the one a buyer-facing UI must surface. `6000` would mean it refused for the wrong reason, and would also refuse a legitimate first redemption by a buyer. |
+| **I1 — one asset backs only one position** | Argued structurally (`["position", asset]` + Anchor `init`) and never measured, though `init` vs `init_if_needed` is a one-word difference a refactor could make silently. Now `a20_one_asset_can_back_only_one_position`: relocking the same asset with *different* terms (900,000 / 86,400 s against a live 400,000 / 0 s position) is refused with `Custom(0)`, par and maturity are verified unchanged, the depositor is not debited, and a control with a fresh asset proves the refusal was the collision rather than a broken second call. |
+| **Evidence** | **C, executed 2026-12-02**, `adversarial.rs` 15/15. The CI LiteSVM guard was raised from ≥82 to ≥84 so a run that silently drops them fails. **Not yet executed in CI** — level A only until a run covers them. |
+| **What this says about the suite** | it was dense where it had been attacked before and thin where nobody had looked. Both gaps were reachable by an ordinary user, not by a crafted transaction. |
+
+---
 
 ### 4.1 CI defects found and fixed (not product findings)
 

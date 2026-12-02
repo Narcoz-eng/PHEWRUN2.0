@@ -24,7 +24,8 @@ superseded figure can be mistaken for a retracted one:
 | **418** | sum of my own table | ❌ **wrong.** Internally consistent, but it counted **22 SQL assertion lines as tests**, conflating two different things |
 | **396** | test-runner tests, measured 2026-12-01 | ⚠️ **superseded.** Correct when measured, before RES-4 and R1-a existed |
 | **420** | measured after RES-4 | ⚠️ **superseded.** Before the 2 catalog tests and 3 encoding tests below |
-| **425** | test-runner tests, measured 2026-12-02 | ✅ **canonical** |
+| **425** | measured 2026-12-02, earlier | ⚠️ **superseded.** Before the 2 adversarial tests the invariant register exposed |
+| **427** | test-runner tests, measured 2026-12-02 | ✅ **canonical** |
 
 A superseded figure was true of a smaller codebase; a retracted figure was
 never true. Both are listed because a reader who finds **396** in an older
@@ -52,12 +53,12 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 | **S1-3 findings vs Postgres** (`test:findings`) | `node:test` | 28 | 28 | 0 | 0 | 0 |
 | **RES-4 escalation vs Postgres** (`test:escalation`) | `node:test` | **26** | 26 | 0 | 0 | 0 |
 | **subtotal, node:test** | | **333** | **333** | **0** | **0** | **0** |
-| LiteSVM integration, 9 binaries (1.2) | `cargo test` | 82 | 82 | 0 | 0 | 0 |
+| LiteSVM integration, 9 binaries (1.2) | `cargo test` | **84** | 84 | 0 | 0 | 0 |
 | validator harness unit (`cargo test --lib`) | `cargo test` | **10** | 10 | 0 | 0 | 0 |
-| **TOTAL LOCAL** | | **425** | **425** | **0** | **0** | **0** |
+| **TOTAL LOCAL** | | **427** | **427** | **0** | **0** | **0** |
 
 Arithmetic, shown: `183 + 18 + 29 + 13 + 23 + 13 + 28 + 26 = 333`; then
-`333 + 82 + 10 = 425`.
+`333 + 84 + 10 = 427`.
 
 Every figure above is from a runner line in a run on **2026-12-02**, on this
 host, against a local PostgreSQL 17.6 with migrations `0000`-`0009` applied.
@@ -67,7 +68,16 @@ The three suite sizes that changed since the previous revision:
 |---|---:|---:|---|
 | `test:escalation` | 24 | **26** | +2 catalog tests that assert no SECURITY DEFINER function is PUBLIC-executable (the SDF-02 defect, below) |
 | validator harness unit | 7 | **10** | +3 golden-vector tests for the mpl-core plugin encodings added for R1-a |
-| **local total** | 420 | **425** | the above, and nothing else |
+| LiteSVM `adversarial.rs` | 13 | **15** | +2 from the **invariant register** (`invariant-register.md`): `a19_a_redeemed_position_cannot_be_redeemed_again_by_a_new_owner` (I11) and `a20_one_asset_can_back_only_one_position` (I1). Both invariants had **no test at all**; mapping the suite onto the invariants is what exposed them |
+| **local total** | 420 | **427** | `420 + 2 + 3 + 2 = 427`, and nothing else |
+
+**Why the LiteSVM figure moved.** Not a recount. Two invariants — "a redeemed
+position cannot be restored or duplicated" and "exactly one position per
+asset" — were argued structurally and never measured. I11's case is an
+ordinary secondary-market sale, not a crafted transaction: redeem, then sell
+the emptied NFT, then watch the buyer try to redeem. It now returns
+`Custom(6005)` `AlreadyRedeemed` rather than `6000` `NotAssetOwner`, which is
+the correct reason, and the buyer is paid nothing.
 
 ### 1.1 What `npm test`'s 183 contains
 
@@ -83,7 +93,7 @@ The three suite sizes that changed since the previous revision:
 | Binary | tests |
 |---|---:|
 | `coreplugins.rs` — **R1**, plugin-bearing Core assets | **21** |
-| `adversarial.rs` | 13 |
+| `adversarial.rs` | **15** |
 | `token2022.rs` | 13 |
 | `protocol.rs` | 9 |
 | `concurrent.rs` | 8 |
@@ -91,7 +101,7 @@ The three suite sizes that changed since the previous revision:
 | `freeze.rs` | 5 |
 | `lifecycle.rs` | 5 |
 | `smoke.rs` | 1 |
-| **total** | **82** |
+| **total** | **84** |
 
 Plus **2 empty harnesses** (the crate's `lib` unittest target and its
 doc-tests), each reporting `running 0 tests`. **Correctly excluded** from the
@@ -121,20 +131,58 @@ to nothing fails the build.
 **These 47 are NOT in the local total.** Including them would claim local
 execution of tests that provably cannot run here.
 
-**`rpc_core_plugins` (13, R1-a) has never executed anywhere.** It is written
-and compiles with no warnings; it has not run locally for the reason above, and
-the CI run that would execute it has not completed at the time of writing. It
-is counted here as a CI-only test because that is where it will run, **not**
-because a green result exists. See `r1-core-plugins-report.md` section 0.
+**All 47 have now executed**, in run **#18** (id 46949977675, commit
+`9390035`), job `validator`, **conclusion success**. Per-binary, from the run's
+`validator harness suite totals` notice annotation:
+
+| Binary | Passed | Failed | Ignored | Filtered out | Time |
+|---|---:|---:|---:|---:|---:|
+| `src/lib.rs` unit tests | 10 | 0 | 0 | 0 | 0.00 s |
+| `rpc_adversarial.rs` | 13 | 0 | 0 | 0 | 70.04 s |
+| `rpc_compute.rs` | 1 | 0 | 0 | 0 | 9.08 s |
+| `rpc_concurrency.rs` | 3 | 0 | 0 | 0 | 21.34 s |
+| **`rpc_core_plugins.rs`** | **13** | **0** | **0** | **0** | **82.41 s** |
+| `rpc_lifecycle.rs` | 7 | 0 | 0 | 0 | 62.74 s |
+| `rpc_token2022.rs` | 10 | 0 | 0 | 0 | 51.15 s |
+| **total** | **57** | **0** | **0** | **0** | ~296 s |
+
+`10 + 13 + 1 + 3 + 13 + 7 + 10 = 57` — the 47 scenarios plus the 10 harness
+unit tests, which run in the same `cargo test` and are counted in the local
+total, not here. The job's accounting step requires the total to be >= 57 and
+requires each binary **by name**, so a suite dropped from the run fails the job
+rather than passing quietly.
+
+**The previous revision of this document said these 13 had "executed
+nowhere". That is now wrong, and run #18 is why.** The claim stood through
+runs #16 and #17, which failed for reasons unrelated to this suite, and
+neither is cited as evidence for it.
 
 | | |
 |---|---|
-| Local tests, executed | **425** |
-| + CI-only tests (34 executed in CI, 13 never executed) | 47 |
-| **Distinct tests across both environments** | **472** |
+| Local tests, executed | **427** |
+| + CI-only tests, **all executed in run #18** | 47 |
+| **Distinct tests across both environments** | **474** |
 
-`425 + 47 = 472`. Of those 472, **459 have executed at least once** and **13
-have not**.
+`427 + 47 = 474`. **All 474 have now executed at least once**, 0 failures, 0
+skipped, 0 ignored, 0 filtered.
+
+### 2.1 Written, compiled, executed, passed - kept apart
+
+The brief requires these four states distinguished rather than collapsed.
+
+| State | Count | Which |
+|---|---:|---|
+| **Written** | 474 | everything in this inventory |
+| **Compiled / loaded without error** | 474 | the Rust suites compile with no warnings; the node suites typecheck (`tsc` clean) |
+| **Executed at least once** | **474** | 427 locally, 47 in CI run #18 |
+| **Passed** | **474** | 0 failures anywhere |
+| **Executed in CI** | **472** | the 2 new `adversarial.rs` tests (a19, a20) have run **locally only** so far; the CI run that will execute them has not been started. The LiteSVM guard has been raised from >= 82 to >= 84 so a CI run that silently omits them fails |
+| **Executed locally** | 427 | the 47 validator scenarios cannot run on this host |
+| **Executed nowhere** | **0** | |
+
+The one honest caveat: **a19 and a20 are at level A only.** They are counted
+as executed because they executed, and as not-yet-CI-verified because they have
+not. That distinction is the whole point of this section.
 
 ---
 
@@ -195,11 +243,11 @@ total.
 | db / auth / role / http | ✅ | ✅ | — | — | — | — |
 | reconcile DB 13 | ✅ | ✅ | — | — | — | — |
 | findings DB 28 | ✅ | ✅ at `c8a670f` | — | — | — | — |
-| escalation DB 26 | ✅ | ⏳ not yet verified | — | — | — | — |
-| LiteSVM 82 | ✅ | ✅ at `c8a670f` | ✅ | — | — | — |
-| harness unit 10 | ✅ | ⏳ not yet verified | — | — | — | — |
-| RPC scenarios 34 | ❌ impossible | ✅ | — | ✅ | ✅ | 🔴 **never** |
-| **`rpc_core_plugins` 13 (R1-a)** | ❌ impossible | ⏳ **never executed** | — | ⏳ | ⏳ | 🔴 **never** |
+| escalation DB 26 | ✅ | ✅ **run #18** | — | — | — | — |
+| LiteSVM 84 | ✅ | ✅ at `c8a670f` for 82; **a19/a20 not yet in CI** | ✅ | — | — | — |
+| harness unit 10 | ✅ | ✅ **run #18**, 10 passed | — | — | — | — |
+| RPC scenarios 34 | ❌ impossible | ✅ **run #18** | — | ✅ | ✅ | 🔴 **never** |
+| **`rpc_core_plugins` 13 (R1-a)** | ❌ impossible | ✅ **run #18, 13/13, 82.41 s** | — | ✅ | ✅ | 🔴 **never** |
 
 **Level E — genuine upgradeable-loader deployment — has never been attempted**
 and is blocked by F-10. Level F is real and is reported against level D
@@ -208,7 +256,7 @@ and is blocked by F-10. Level F is real and is reported against level D
 ### 5.1 Exact CI state, per commit
 
 Retrieved from the GitHub Actions API on **2026-12-02**. The repository has
-**17 workflow runs in total**. Branch `security/closure-phase`, workflow
+**18 workflow runs in total**. Branch `security/closure-phase`, workflow
 `verify`.
 
 | Commit | Run # | Run id | Conclusion | Jobs | Steps |
@@ -222,6 +270,9 @@ Retrieved from the GitHub Actions API on **2026-12-02**. The repository has
 | **`5649d18`** | — | — | **NO RUN EXISTS** | — | — |
 | **`b4089d1`** | **16** | 46946584164 | 🔴 **failure** | 4/6 | see 5.2 |
 | **`dea164d`** | **17** | 46948631022 | 🔴 **startup failure, 0 jobs** | 0/6 | see 5.2 |
+| **`9390035`** | **18** | **46949977675** | ✅ **success** | **6/6** | see below |
+| **`98415d8`** | — | — | no run (docs only, local) | — | §5.1a |
+| **`51b01b4`** (HEAD) | — | — | no run (docs only, local) | — | §5.1a |
 
 Per-job breakdown, identical for runs 14 and 15:
 
@@ -252,9 +303,58 @@ glossed:**
   has both causes.
 * **`dea164d`** produced run #17, which **failed at startup**: zero jobs, zero
   check runs, and no annotation. §5.2 explains why and what now prevents it.
-  The RES-4 escalation lifecycle and the R1-a suite are therefore **still
-  unverified on Linux**, and every row above that says "not yet verified"
-  means it.
+* **`9390035`** produced run **#18**, which is **green in all six jobs**. This
+  is the run that carries the RES-4 escalation suite and the R1-a level-F
+  evidence, and it is the first green run since `47991b7`.
+
+Run #18, per job:
+
+| Job | Conclusion |
+|---|---|
+| `program` | ✅ success |
+| `backend-unit` | ✅ success |
+| `audit` | ✅ success |
+| `database` | ✅ success |
+| `program-runtime` | ✅ success |
+| `validator` | ✅ success — incl. `rpc_core_plugins` **13/13** |
+
+### 5.1a The two held commits, and why run #18's evidence still applies to HEAD
+
+`98415d8` and `51b01b4` are **local and unpushed**, so no CI run exists for
+either. They must not be given run #18's evidence on trust — but in this case
+the attribution is provable rather than assumed:
+
+```
+$ git diff --name-only 9390035 51b01b4
+docs/security/finding-register.md
+docs/security/owner-decisions.md
+docs/security/r25-upstream-report.md
+docs/security/s1-3-review.md
+```
+
+Every changed path is under `docs/`. Per-subtree git hashes between the tested
+tree and HEAD:
+
+| Path | 9390035 vs 51b01b4 | tree |
+|---|---|---|
+| `programs/` | **identical** | `295e44edffa2` |
+| `backend/` | **identical** | `f994b4f97754` |
+| `tests/` | **identical** | `11e77cf2ce2a` |
+| `.github/` | **identical** | `f918212b2b7b` |
+| `scripts/` | **identical** | `318294276917` |
+| `Cargo.toml` | **identical** | `fa726a1124dd` |
+| `Cargo.lock` | **identical** | `1035e92b7f74` |
+| `deny.toml` | **identical** | `3084434f4320` |
+
+So run #18's test evidence describes HEAD's executable content exactly, and the
+two held commits change only prose. **This is the only basis on which evidence
+may cross a commit boundary**, and it is stated here so that a reader can
+re-run the comparison rather than take it on trust.
+
+**It stops being true the moment code changes.** The 2 new `adversarial.rs`
+tests (a19, a20) are in the **working tree at the time of writing** and change
+`tests/`, so they are NOT covered by run #18 and are recorded as level A only
+until a run executes them.
 
 An earlier revision of this document said "run #14 was in progress at time of
 writing" and listed `bd76d27` as unverified. Run #14 has since completed
@@ -263,7 +363,7 @@ are `715d919` and `5649d18`, and they are unverified because **no run was ever
 created**, not because a run failed. That is a different claim and the previous
 wording did not make it.
 
-### 5.2 Two CI failures on the commits above, and what they were
+### 5.2 Three CI failures before run #18, and what they were
 
 Both appeared after this document's previous revision and neither was caught
 locally. Recorded because a green-badge history that omits its failures is not
@@ -319,21 +419,29 @@ cd ../validator && cargo test --lib                   # 10
 
 | Category | Count | Level |
 |---|---:|---|
-| **Test-runner tests executed locally** | **425** | A |
-| Test-runner tests executable in CI only, already executed there | 34 | B, D, F |
-| Test-runner tests written but **never executed anywhere** | **13** | — |
-| **Distinct tests** | **472** | |
+| **Test-runner tests executed locally** | **427** | A |
+| Test-runner tests executable in CI only, **all executed in run #18** | 47 | B, D, F |
+| Test-runner tests written but never executed anywhere | **0** | — |
+| **Distinct tests** | **474** | |
+| of those, executed in CI | 472 | the 2 new `adversarial.rs` tests are level A only so far |
 | SQL assertion lines | 22 | A, B |
 | Migration-embedded verification blocks (0009 only, enumerated) | 3 | A, B |
 | Preflight check executions | 46 (23 × 2 directions) | A, B |
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**425 is the official local total**, measured 2026-12-02.
+**427 is the official local total**, measured 2026-12-02.
 Superseded figures, kept so the trail is auditable: **434** retracted (not
 reconstructable), **418** superseded (folded 22 SQL assertions into the test
 total), **396** superseded (correct at the time, before RES-4 and R1-a),
-**420** superseded (before the 2 catalog tests and the 3 encoding tests).
+**420** superseded (before the 2 catalog tests and the 3 encoding tests),
+**425** superseded (before the 2 adversarial tests the invariant register
+exposed).
 
-**13 of the 472 distinct tests have never run.** They are the R1-a suite, and
-they are the reason R1 stays `MITIGATED`.
+**All 474 distinct tests have now executed, with 0 failures.** The 13 R1-a
+tests that had executed nowhere ran in run #18: 13 passed, 0 failed, 0 ignored,
+0 filtered, 82.41 s.
+
+**R1 still stays `MITIGATED`.** Its remaining closure gate was never execution
+alone — it is independent review of what those 13 tests assert, plus R1-b's 13
+untested plugin variants. Execution was necessary and is not sufficient.

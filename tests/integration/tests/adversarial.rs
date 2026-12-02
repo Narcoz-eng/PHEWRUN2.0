@@ -448,3 +448,137 @@ fn a9_unsupported_token2022_extension_rejected_even_with_admin_override() {
     assert_eq!(token_amount_opt(&e.svm, &dep_ata), Some(500_000), "nothing moved");
     println!("  A9 T22 PermanentDelegate (WITH override)       REJECTED {err}  | admin cannot admit it");
 }
+
+// ════════════════════════════ gaps found by the invariant register ══
+//
+// Phase 3 of the security-assurance brief required an adversarial test per
+// financial invariant. Mapping the existing 82 LiteSVM tests onto the
+// invariants left exactly two with NO test, and both are reachable by an
+// ordinary user rather than by a crafted transaction. They are added here
+// rather than in `coreplugins.rs`, because neither is about plugins.
+
+/// **I11 — a redeemed position cannot be restored or duplicated.**
+///
+/// The gap: every existing double-redemption test replays against the SAME
+/// claimant. Nothing covered *selling the NFT after emptying it* — which is
+/// not a hypothetical, it is the exact mechanic of risk R13
+/// (`owner-decisions.md` §4.1), where a seller redeems and a buyer then
+/// purchases an emptied position.
+///
+/// What must hold, and what this asserts:
+///
+///   * the transfer itself **succeeds** — the program must not try to freeze a
+///     redeemed NFT, because `redeem` performs no Core CPI at all (I8);
+///   * the new owner IS the current asset owner, so the `asset.owner ==
+///     claimant` check **passes**, and the refusal must come from the status
+///     check instead: `AlreadyRedeemed` (6005), NOT `NotAssetOwner` (6000);
+///   * the vault is empty and **stays** empty;
+///   * the new owner is paid **nothing**.
+///
+/// The error code matters. 6000 would mean the program refused for the wrong
+/// reason and would still refuse a legitimate first redemption by a buyer;
+/// 6005 means it refused because the position is spent, which is the true
+/// reason and the one a buyer-facing UI must surface.
+#[test]
+fn a19_a_redeemed_position_cannot_be_redeemed_again_by_a_new_owner() {
+    let mut e = env(1_000_000);
+    let (asset, position, vault) = lock(&mut e, 300_000, 0);
+    let dep = e.depositor.insecure_clone();
+    let coll = e.collection.pubkey();
+
+    // 1. the original owner empties it.
+    let before = token_amount(&e.svm, &e.depositor_ata);
+    let ix = redeem_ix(&position, &asset.pubkey(), &dep.pubkey(),
+                       &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
+    send(&mut e.svm, &[ix], &dep, &[]).expect("first redemption by the owner");
+    assert_eq!(token_amount(&e.svm, &e.depositor_ata), before + 300_000);
+    assert_eq!(token_amount(&e.svm, &vault), 0, "vault emptied");
+    assert_eq!(read_position(&e.svm, &position).stored_status, Position::REDEEMED);
+
+    // 2. and then sells the emptied NFT. This MUST be possible: redeem does no
+    //    Core CPI, so nothing marks the asset as spent on-chain.
+    let buyer = funded(&mut e.svm, 10 * SOL);
+    let buyer_ata = create_ata(&mut e.svm, &e.authority, &buyer.pubkey(), &e.mint.pubkey());
+    transfer_asset(&mut e.svm, &dep, &asset.pubkey(), &coll, &dep, &buyer.pubkey())
+        .expect("a redeemed position NFT is still transferable");
+    assert_eq!(asset_owner(&e.svm, &asset.pubkey()), buyer.pubkey(),
+               "the buyer really is the current owner");
+
+    // 3. the buyer is the legitimate current owner and is STILL refused.
+    let ix = redeem_ix(&position, &asset.pubkey(), &buyer.pubkey(),
+                       &e.mint.pubkey(), &vault, &buyer_ata, &e.token, 0);
+    let err = rejected_and_inert("A19 new owner of a redeemed position", &mut e, ix,
+                                 &buyer, &vault, &buyer_ata, &position);
+    assert!(
+        err.contains("6005"),
+        "expected AlreadyRedeemed 6005 - refused because the position is spent. \
+         6000 NotAssetOwner would be the WRONG reason, since the buyer IS the \
+         owner. Got: {err}"
+    );
+    assert_eq!(token_amount(&e.svm, &buyer_ata), 0, "the buyer is paid nothing");
+    assert_eq!(token_amount(&e.svm, &vault), 0, "and the vault stays empty");
+
+    // 4. the payout total across both owners is exactly par, once.
+    assert_eq!(
+        token_amount(&e.svm, &e.depositor_ata) - before + token_amount(&e.svm, &buyer_ata),
+        300_000,
+        "par is paid exactly once in total, not once per owner"
+    );
+    println!("A19 R13's mechanic confirmed: the sale succeeds, the redemption does not");
+}
+
+/// **I1 — every active position has exactly one authoritative `LockPosition`.**
+///
+/// The gap: the invariant was argued structurally — `["position", asset]` with
+/// Anchor `init`, so a second create collides — and never measured. An
+/// argument is not a test, and `init` vs `init_if_needed` is a one-word
+/// difference that a refactor could make silently.
+///
+/// Two attempts, because they fail for different reasons and both matter:
+///
+///   a) the same asset keypair again. The Core asset account already exists,
+///      so mpl-core's `CreateV2` refuses before our `init` is even reached.
+///   b) a fresh asset keypair. Our `init` succeeds — correctly, it is a
+///      different position — which is the control proving (a) failed because
+///      of the collision and not because the second call is broken.
+#[test]
+fn a20_one_asset_can_back_only_one_position() {
+    let mut e = env(2_000_000);
+    let (asset, position, vault) = lock(&mut e, 400_000, 0);
+    let dep = e.depositor.insecure_clone();
+
+    let p_before = read_position(&e.svm, &position);
+    let vault_before = token_amount(&e.svm, &vault);
+    let ata_before = token_amount(&e.svm, &e.depositor_ata);
+
+    // (a) the same asset, a second time, with DIFFERENT terms. If this
+    //     succeeded it would overwrite par and maturity on a live position.
+    let ix = create_token_lock_ix(
+        &asset.pubkey(), &e.collection.pubkey(), &dep.pubkey(),
+        &e.mint.pubkey(), &e.depositor_ata, &e.treasury, &e.token, None,
+        900_000, 86_400,
+    );
+    let err = send(&mut e.svm, &[ix], &dep, &[&asset])
+        .expect_err("a second position for one asset must be refused");
+    println!("A20 second lock on the same asset REFUSED: {err}");
+
+    // Nothing about the live position moved.
+    let p_after = read_position(&e.svm, &position);
+    assert_eq!(p_after.amount_received, p_before.amount_received, "par was overwritten");
+    assert_eq!(p_after.unlock_ts, p_before.unlock_ts, "maturity was overwritten");
+    assert_eq!(p_after.stored_status, Position::ACTIVE);
+    assert_eq!(token_amount(&e.svm, &vault), vault_before, "vault changed");
+    assert_eq!(token_amount(&e.svm, &e.depositor_ata), ata_before,
+               "the depositor was debited for a lock that did not happen");
+
+    // (b) the control: a different asset DOES get its own position, so (a) was
+    //     the collision and not a broken second call.
+    let (asset2, position2, vault2) = lock(&mut e, 500_000, 0);
+    assert_ne!(position2, position, "a different asset derives a different PDA");
+    assert_ne!(asset2.pubkey(), asset.pubkey());
+    assert_eq!(read_position(&e.svm, &position2).amount_received, 500_000);
+    assert_eq!(token_amount(&e.svm, &vault2), 500_000);
+    assert_eq!(token_amount(&e.svm, &vault), vault_before,
+               "and the first vault is untouched by the second lock");
+    println!("A20 control: a fresh asset got its own position at {position2}");
+}

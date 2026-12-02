@@ -166,10 +166,14 @@ jobs:
       # principle disagree, and the count was a bare total that could be met
       # while an entire suite was missing.
       #
-      # 82 tests across 9 binaries as of 2026-12-01:
+      # 84 tests across 9 binaries as of 2026-12-02:
       #   coreplugins.rs 21 — R1, BaseAssetV1 vs real plugin-bearing Core assets,
       #                       incl. the permanent-delegate variants (R1-b)
-      #   adversarial.rs 13 — the rejection matrix
+      #   adversarial.rs 15 — the rejection matrix, +2 from the invariant
+      #                       register: a19 (a redeemed position cannot be
+      #                       redeemed by a NEW owner after the NFT is sold —
+      #                       R13's exact mechanic, previously untested) and
+      #                       a20 (one asset backs only one position)
       #   token2022.rs   13 — every extension relevant to custody, executed
       #   protocol.rs     9 — admin surface + PDA binding
       #   concurrent.rs   8 — one position pays exactly once
@@ -225,9 +229,9 @@ jobs:
           f=$(grep -oE '[0-9]+ failed' /tmp/it.log | awk '{s+=$1} END {print s+0}')
           echo "  total passed: $n   total failed: $f"
           [ "$f" -eq 0 ] || { echo "::error::$f test(s) failed"; fail=1; }
-          # 61 as of 2026-11-30, +21 for coreplugins.rs (R1, plugin-bearing
-          # Metaplex Core assets incl. permanent delegates) = 82.
-          [ "$n" -ge 82 ] || { echo "::error::expected >=82 passing tests, got $n"; fail=1; }
+          # 61 as of 2026-11-30, +21 coreplugins.rs (R1) = 82, +2 adversarial
+          # (I11 and I1 from the invariant register) = 84.
+          [ "$n" -ge 84 ] || { echo "::error::expected >=84 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
