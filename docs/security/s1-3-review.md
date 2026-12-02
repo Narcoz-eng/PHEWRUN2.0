@@ -98,10 +98,10 @@ silent empty read.** A new role needs a POLICY, not just a GRANT.
 | 12 | Authorization enforced | 🔴 | see **RES-2** — this is the weakest item |
 | 13 | Audit records immutable and sufficient | 🟡 | see **RES-3** |
 | 14 | Append-only; no deletion | ✅ | `findings_no_delete` trigger; `finding_key` and `first_detected_at` immutable; `detection_count` monotonic |
-| 15 | Escalation deadlines enforced | 🔴 | see **RES-4** |
+| 15 | Escalation deadlines enforced | ✅ **fixed in `0008`** | see the RES-4 addendum below. An unresolved finding can no longer exist without a future deadline, and the deadline cannot be pushed past a 7-day horizon — both enforced by trigger |
 | 16 | Stop-indexer rule intact | ✅ | `STOP_INDEXER_THRESHOLD = 10`, pinned by a test so a refactor cannot move it |
-| 17 | **Clean-database reproducibility** | ✅ | `0000`–`0007` applied to a **fresh** database, all OK; then 28 findings + 13 reconciliation tests pass against it |
-| 18 | Idempotent | ✅ | `0007` applied twice, exit 0 both times |
+| 17 | **Clean-database reproducibility** | ✅ | `0000`–`0009` applied to a **fresh** database, all OK; then 28 findings + 26 escalation + 13 reconciliation tests pass against it |
+| 18 | Idempotent | ✅ | `0007`, `0008` and `0009` each applied twice **in order**, exit 0 every time. `0009` a third time reports `0 trigger function(s) had PUBLIC EXECUTE`, i.e. a genuine no-op. **Known constraint, recorded rather than papered over:** re-applying `0007` *after* `0008` fails, because both define `findings_overdue` and `CREATE OR REPLACE VIEW` cannot change a column list. Making that not-error would make it silently destructive. In-order idempotency is the requirement and it holds |
 | 19 | `positions_guard` untouched | ✅ | no change to `0002` |
 | 20 | No unattended delete-and-reinsert of financial records | ✅ | nothing in this change deletes a `positions` row |
 | 21 | RLS posture correct | ✅ **after RLS-1 fix** | §1 |
@@ -174,6 +174,63 @@ information worth having.
 
 ### RES-4 · One escalation deadline, never re-armed, never marked — HIGH
 
+> **ADDENDUM, 2026-12-02 — RESOLVED IN `0008`, pending review.**
+>
+> The finding below stands as written; this is what was done about it.
+>
+> **The invariant, enforced by trigger rather than by application code:** an
+> unresolved finding always has a future `next_escalation_at`, and that
+> deadline can never be pushed beyond a bounded 7-day horizon. So "make the
+> overdue list empty" cannot be achieved by nulling a timestamp or deferring
+> to next year — both are refused with a message that says so. The only exit
+> is a terminal state: `RESOLVED` with evidence, or `SUPPRESSED`, which a
+> financial finding can never be.
+>
+> **Acknowledging buys time; it does not silence.** The deadline moves to the
+> next rung with doubling back-off capped at 16×, `escalation_level` advances,
+> and `escalation_count` is a monotonic lifetime total that acknowledgement
+> cannot erase. Reopening resets the level — a recurrence is a new occurrence
+> — but never the count. `findings_overdue` no longer treats a finding
+> somebody is actively working as permanently overdue.
+>
+> **Leases, not reads.** `claim_escalations` uses `FOR UPDATE SKIP LOCKED`
+> with a lease expiry, which gives three properties, each tested against a
+> real database: concurrent workers get **disjoint** batches; a duplicate
+> scheduler claims **nothing**, because everything due is leased; a crashed
+> worker loses its lease on expiry and the row is **retried**. A live lease
+> cannot be stolen, even by a direct `UPDATE` as the owner.
+>
+> **Executed:** 26 tests as `phew_reconciler` and `phew_escalator`, both
+> `NOSUPERUSER` and `NOBYPASSRLS`. Measurements and the per-role access matrix
+> are in [`role-access-matrix.md`](role-access-matrix.md).
+>
+> **Two further `0007` defects surfaced only because the suite runs as the
+> real roles** — the same family as RLS-1, a control that worked only for an
+> identity nothing in production uses:
+>
+> * `record_finding` predated `next_escalation_at`, so every newly created
+>   finding had a NULL deadline: recorded, and never paged. **9 of 201**
+>   unresolved findings were affected. Backfilled, with a `BEFORE INSERT` guard
+>   making the class impossible and a CI assertion that the count is 0.
+> * `findings_guard` wrote the transition to `audit_log` as SECURITY INVOKER,
+>   so any non-superuser transition got `permission denied for table
+>   audit_log` — **the lifecycle was unusable by the exact roles it was built
+>   for.** Now SECURITY DEFINER, which is also the stronger posture: a role can
+>   *cause* an audit row without holding `INSERT`, so it cannot forge entries.
+>
+> **And that fix introduced one of its own.** Making `findings_guard` SECURITY
+> DEFINER left PostgreSQL's default `EXECUTE` grant to PUBLIC in place, because
+> an `ALTER` revokes nothing. Severity LOW — the function returns `trigger`,
+> which PostgreSQL refuses to call directly — but fixed in `0009`, because the
+> protection was a property of the return type and not of anything the schema
+> asserted. **Found by the preflight tool's SDF-02 check, by no test.** Details
+> in [`finding-register.md`](finding-register.md).
+>
+> **RES-4 is `RESOLVED_PENDING_REVIEW`, not closed.** It is not closed by its
+> own tests, and this document is still a self-review.
+
+
+
 `escalation_due_at` is set at detection and **never updated** by
 acknowledge/investigate. The `findings_overdue` view includes `ACKNOWLEDGED`
 and `INVESTIGATING`. So a finding that someone is actively working **stays
@@ -223,12 +280,44 @@ shortfall that grows, the original shortfall is not recoverable from the row.
 | 3 | Dedup, reopen, append-only, immutability | ✅ |
 | 4 | Clean-DB reproducibility | ✅ |
 | 5 | RLS posture correct and regression-gated | ✅ (after §1) |
-| 6 | **RES-4 escalation re-arming** | ❌ |
+| 6 | **RES-4 escalation re-arming** | ✅ **done in `0008`**, `RESOLVED_PENDING_REVIEW` — see the addendum |
 | 7 | **RES-2 real authorization, not attribution** | ❌ blocked on O-2g |
-| 8 | Executed on Linux CI | ❌ unverified (API rate limit) |
+| 8 | Executed on Linux CI | 🟡 **partly.** The S1-3 findings suite is green at `bd76d27` (run #14, 46716520422) and `47991b7` (run #15). The **RES-4 escalation suite has never run on Linux**: run #16 failed in `database` and `audit`, run #17 failed at startup. Both diagnosed and fixed; neither re-verified at the time of writing. [`test-inventory.md`](test-inventory.md) §5.1-5.2 |
 | 9 | Independent review by someone who did not write it | ❌ **this review is a self-review** |
 
 **Criterion 9 is worth naming.** This review found a HIGH defect and five
 residual findings in code I wrote hours earlier, which is evidence that
 self-review has some value — and also evidence that it should not be the last
 word. An external reviewer should repeat it.
+
+**What has happened since strengthens the point rather than weakening it.**
+Fixing RES-4 surfaced two more `0007` defects, and the RES-4 fix introduced
+SDF-02, which **no test in this suite could see** and which only a catalog
+assertion in a separate tool caught. Three defects in this area have now been
+found by something other than its 54 tests:
+
+| Defect | Found by | Why the tests could not see it |
+|---|---|---|
+| RLS-1 — `FORCE ROW LEVEL SECURITY` returned zero rows to the table's own owner, silently | self-review | all 28 tests connected as the superuser owner, for whom RLS is not enforced |
+| `record_finding` left `next_escalation_at` NULL | running the new suite **as the real roles** | the lifecycle tests never asked whether a new finding was claimable |
+| SDF-02 — definer function executable by PUBLIC | the **preflight tool's** catalog check | the lifecycle behaves identically either way |
+
+The common shape: each was a property of an **identity or a catalog**, not of
+a behaviour, and behavioural tests are blind to those by construction. That is
+an argument for keeping the non-behavioural assertions — the preflight checks,
+the migration verification blocks, the catalog tests — as first-class evidence
+rather than folding them into a test count, which is why
+[`test-inventory.md`](test-inventory.md) keeps four separate categories.
+
+### Residual findings still open
+
+| ID | Status |
+|---|---|
+| **RES-1** | open |
+| **RES-2** — authorisation is attribution, not authorisation | open, **blocked on O-2g** |
+| **RES-3** — audit records immutable and sufficient | open |
+| **RES-5** | open |
+| **RES-6** | open |
+
+RES-4 is the only one resolved this iteration, and it is resolved pending
+review.

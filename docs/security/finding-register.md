@@ -61,7 +61,9 @@ proving the scenario, or the work moved to another milestone.
 | **Exploit scenario** | Attacker crafts or mutates a plugin set that shifts the owner field; `redeem` reads an attacker-controlled value as the owner → total vault loss. |
 | **Evidence** | **21 tests, 21 passed**, level **C** — `tests/integration/tests/coreplugins.rs`, `docs/security/r1-core-plugins-report.md`. Production asset measured at **289 bytes** (plugin-bearing); owner read unchanged at 289→301→312 bytes as plugins were added; a **frozen** asset still redeemed 200,000/200,000. **R1-b now addressed:** no permanent delegate (`PermanentTransferDelegate` 7, `PermanentBurnDelegate` 8, `PermanentFreezeDelegate` 5) can be attached - owner and stranger both refused `Custom(9)`, with a same-caller control (owner-managed ACCEPTED vs authority-managed REFUSED) proving it is the plugin's authority class. The structural reason is asserted at runtime: the asset's update authority is the collection, whose update authority is the `config` PDA. |
 | **Key new fact** | `create_token_lock` attaches `Plugin::Attributes` itself, so every production asset is already plugin-bearing — the risk's likelihood is far lower than recorded, and prior suites had been exercising it unknowingly. |
-| **Closure criteria** | **R1-a** same scenarios at level F (real validator). **R1-b is now met** at level C. |
+| **R1-a status** | A 13-test level-F suite now EXISTS: `tests/validator/tests/rpc_core_plugins.rs`, compiling with no warnings. It has **executed nowhere**. `solana-test-validator` cannot start on the development host (`OS error 1314`, `ERROR_PRIVILEGE_NOT_HELD`, re-confirmed 2026-12-02) and the CI runs that would execute it have failed for unrelated reasons — see [`test-inventory.md`](test-inventory.md) §5.1-5.2. **Writing the suite did not advance R1.** |
+| **R1-b disclosure** | corrected. The register previously implied broad plugin coverage; [`r1-core-plugins-report.md`](r1-core-plugins-report.md) §4.1 now names **all 19 `Plugin` variants** with **6 marked exercised and 13 marked untested**, plus the 4 external plugin adapters as R1-c. |
+| **Closure criteria** | **(1)** the level-F suite executes and is green on Linux CI, with the run id recorded, **and (2)** independent review of what those 13 tests assert. **R1-b is met** for the permanent delegates at level C. Neither (1) nor (2) is met. |
 | **Owner** | protocol engineering |
 
 ### R25 — mpl-core `hooked` overflows the SBF stack
@@ -124,6 +126,37 @@ proving the scenario, or the work moved to another milestone.
 
 ---
 
+### RES-4 — an escalation deadline that was never re-armed
+
+| | |
+|---|---|
+| **Severity** | 🟠 High |
+| **Status** | **`RESOLVED_PENDING_REVIEW`** (was the most consequential residual finding of the S1-3 self-review) |
+| **Component** | `0007`'s `escalation_due_at` / `findings_overdue`; now `0008` |
+| **Description** | `0007` gave each finding **one** deadline, set at detection and never re-armed, and an `escalated_at` column nothing ever wrote. `findings_overdue` included `ACKNOWLEDGED` and `INVESTIGATING`, so a finding somebody was actively working stayed overdue forever and a pager would fire on every poll. That is the alert-fatigue problem S1-3 exists to prevent, one level up: `0007` deduplicated **findings** but not **escalations**. |
+| **The invariant** | enforced by trigger, not by application code: *an unresolved finding always has a future deadline, and that deadline can never be pushed beyond a bounded 7-day horizon.* So "make the overdue list empty" cannot be achieved by nulling a timestamp or deferring to next year. The only exit is a terminal state — `RESOLVED` with evidence, or `SUPPRESSED`, which a financial finding can never be. |
+| **Evidence** | `0008`: leased claims via `FOR UPDATE SKIP LOCKED`, doubling back-off capped at 16×, re-arming on state change, a monotonic lifetime `escalation_count` that acknowledgement cannot erase, four real roles, three RLS policies, and a health sentinel. **26 tests executed as `phew_reconciler` and `phew_escalator`**, both `NOSUPERUSER` and `NOBYPASSRLS`. Clean database `0000`–`0009` from empty, then 28 + 26 + 13 pass. |
+| **Found by the fix** | two latent `0007` defects, both the RLS-1 family — a control that only worked for an identity nothing in production uses. (a) `record_finding` predated `next_escalation_at`, so every newly created finding had a NULL deadline and could never page: **9 of 201** unresolved findings were affected. (b) `findings_guard` wrote `audit_log` as SECURITY INVOKER, so any non-superuser transition got `permission denied` — the lifecycle was unusable by the exact roles it was built for. |
+| **Not resolved** | **RES-2** — the lifecycle records *who* acted but does not verify they were *entitled* to. Attribution is not authorisation. Blocked on O-2g. |
+| **Closure criteria** | independent review. Not closed by its own tests. |
+| **Owner** | protocol engineering |
+
+### SDF-02 — a SECURITY DEFINER function left executable by PUBLIC
+
+| | |
+|---|---|
+| **Severity** | 🟡 Low |
+| **Status** | **`RESOLVED_PENDING_REVIEW`** |
+| **Component** | `findings_guard()`; introduced by `0008 §5b`, fixed by `0009` |
+| **Description** | `0008 §5b` made `findings_guard` SECURITY DEFINER so its audit write would succeed for a non-superuser role — necessary and correct. PostgreSQL had already granted `EXECUTE` on it to PUBLIC by default, and an `ALTER` revokes nothing, so the fix produced a PUBLIC-executable definer-rights function. `0008` revokes PUBLIC for `claim_escalations`, `record_escalation` and `record_finding`, which were **created**; `findings_guard` was **altered**, and kept the default ACL it acquired in `0007` as a harmless INVOKER trigger. |
+| **Honest severity** | **LOW.** The function returns `trigger`, and PostgreSQL refuses to call such a function as an ordinary function (`trigger functions can only be called as triggers`) before the body runs. **No path to definer-rights code is known.** Fixed anyway: the protection is a property of the return type rather than of anything the schema asserts, so a later refactor giving the guard a non-trigger helper signature would silently become an escalation surface. |
+| **Found by** | `backend/scripts/preflight-runtime-credential.mjs` check **SDF-02**, run as `phew_api_login` — not by any of the 28 findings tests or 26 escalation tests. The lifecycle behaves identically whether or not PUBLIC holds EXECUTE, so only a catalog assertion could see it. **Second defect in this area that a non-behavioural assertion caught and a behavioural test could not**; the first was `FORCE ROW LEVEL SECURITY` returning zero rows to the table's own owner, silently. |
+| **Evidence** | `0009` revokes PUBLIC on every trigger function via a catalog loop, and **refuses to apply** if any other definer function is left PUBLIC-executable. Both halves verified by reintroducing the condition: the trigger case is repaired (psql exit 0, clean catalog), the non-trigger case aborts (psql exit 3, `ERROR: SDF-02 violation: ... record_finding(...)`). Two catalog tests added to the escalation suite, and they **fail when the grant is restored**. A CI step asserts the catalog independently of the migration's own verification block. |
+| **Closure criteria** | independent review. |
+| **Owner** | protocol engineering |
+
+---
+
 ## 4. Resolved this phase, with evidence
 
 | ID | Status | Evidence |
@@ -147,6 +180,9 @@ proving the scenario, or the work moved to another milestone.
 | ANSI colour codes defeated the suite-accounting grep | reported all 8 LiteSVM binaries as "did not run" while they passed. `CARGO_TERM_COLOR=never` + defensive ANSI stripping. **Second time terminal formatting defeated a grep gate** (first: CRLF vs `check-sbf.sh`). |
 | `.gitignore` `**/*credential*` excluded a security tool | preflight gate never committed; local evidence not reproducible from a clean clone. Negated explicitly; **new CI guard asserts all 7 security tools are in the git index.** |
 | `--bpf-program` documented as loader deployment | overstated. It is a **genesis preload**: no `ProgramData`, no upgrade authority. Corrected in place; D and E kept separate. |
+| **A test that depended on a later migration ran before it** | run #16 (`b4089d1`): the findings suite ran right after `0007` but asserted on `next_escalation_at`, which `0008` adds. 27 of 28 passed; CI reported `column "next_escalation_at" ... does not exist`. **It passed locally only because the development database already had `0008` on it** — the works-on-my-machine failure mode, caught by the from-empty CI database exactly as intended. The lifecycle suites now run against the cumulative schema. |
+| **`yaml.safe_load` is not workflow validation** | run #17 (`dea164d`) failed **at startup**: zero jobs, zero check runs, no annotation, from two `working-directory` keys on one step. PyYAML keeps the last duplicate silently; Actions rejects it before any job begins. `scripts/check-workflow.py` now refuses duplicate keys and is in the tracked-security-tooling guard. **Third time a formatting-class problem defeated a gate**, after ANSI colour and CRLF. |
+| **A live supply-chain feed turned a green commit red** | run #16: crates.io yanked `pin-project-lite 0.2.18` between 2026-12-01 and 2026-12-02, and `deny.toml` sets `yanked = "deny"`. Nothing in the repository changed. Resolved with `cargo update -p pin-project-lite`, artifact hash verified unchanged **across a forced recompile** — the first rebuild was a cache hit and proved nothing. **Not a defect to fix but a property to expect:** a commit that was green can stop being green, and the gate must not be softened to prevent that. |
 
 ---
 
@@ -159,7 +195,8 @@ proving the scenario, or the work moved to another milestone.
 | Medium/Low open | 15 |
 | `REQUIRES_OWNER_DECISION` | **4** (F-10, O-1, O-8, plus R13/O-9 sign-offs) |
 | Closed this phase | 8 |
-| `RESOLVED_PENDING_REVIEW` | 7 (+S1-3) |
+| `RESOLVED_PENDING_REVIEW` | 9 (+S1-3) — RES-4 and SDF-02 added this iteration |
+| Residual findings still open | RES-1, RES-2, RES-3, RES-5, RES-6 |
 | Independently audited | **0** |
 
 **Phew Run is not secure, not production-ready and not audit-ready.** Three
