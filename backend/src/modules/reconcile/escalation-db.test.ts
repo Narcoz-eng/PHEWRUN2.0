@@ -564,3 +564,216 @@ describe('no SECURITY DEFINER function is executable by PUBLIC', () => {
     assert.equal(g!.attached, true, 'findings_guard must stay attached to the table');
   });
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+// RES-1, RES-3, RES-6 — the residual findings `0010` addresses.
+//
+// All three run as `phew_reconciler`, a NOSUPERUSER / NOBYPASSRLS role, which
+// is also the RES-5 requirement: before this, the S1-3 lifecycle itself was
+// only ever exercised by a superuser, for whom RLS is not enforced at all.
+// ════════════════════════════════════════════════════════════════════════════
+
+describe('RES-1 · concurrent detections of one finding serialise', () => {
+  it('two simultaneous recurrences reopen it exactly once', async () => {
+    // The shape RES-1 described: a RESOLVED finding, two detections arriving
+    // at once, both able to read RESOLVED and both attempting a reopen.
+    //
+    // Before 0010 the outcome was benign only because findings_guard skips
+    // same-state transitions, so the second reopen was an OPEN -> OPEN no-op.
+    // That is incidental correctness. With FOR UPDATE the second caller blocks
+    // until the first commits and then observes OPEN, so the recurrence branch
+    // is taken at most once BY CONSTRUCTION rather than by luck.
+    const s = seed({ code: 'STATUS_MISMATCH', severity: 'HIGH', isFinancial: false });
+    await recon.record(s);
+    await recon.acknowledge(s.key, 'alice', 'alice');
+    await recon.investigate(s.key, 'looked');
+    await recon.resolve(s.key, 'audit_log#res1', 'bob');
+
+    const [before] = await owner<{ reopen_count: number }[]>`
+      SELECT reopen_count FROM reconciliation_findings WHERE finding_key = ${s.key}`;
+
+    // Two separate connections, so these are genuinely two sessions competing
+    // for one row. Two awaits on a single connection would serialise anyway
+    // and would prove nothing about the lock.
+    const a = postgres(urlAs('phew_reconciler', RECON_PW), { max: 1, onnotice: () => {} });
+    const b = postgres(urlAs('phew_reconciler', RECON_PW), { max: 1, onnotice: () => {} });
+    try {
+      const call = (sql: postgres.Sql) => sql`
+        SELECT record_finding(${s.key}, ${s.positionPda}, ${s.asset ?? 'A1'},
+                              ${s.code}, ${s.field}, ${s.severity},
+                              ${s.isFinancial}, ${JSON.stringify({ race: true })}::jsonb)`;
+      const [ra, rb] = await Promise.all([call(a), call(b)]);
+      // Both must succeed. Serialising is not the same as failing.
+      assert.ok(ra, 'the first caller completed');
+      assert.ok(rb, 'the second caller completed; it was not deadlocked or refused');
+    } finally {
+      await a.end();
+      await b.end();
+    }
+
+    const [after] = await owner<{ state: string; reopen_count: number }[]>`
+      SELECT state, reopen_count FROM reconciliation_findings WHERE finding_key = ${s.key}`;
+
+    assert.equal(after!.state, 'OPEN', 'the recurrence reopened it');
+    assert.equal(
+      Number(after!.reopen_count),
+      Number(before!.reopen_count) + 1,
+      'reopened exactly once, not twice: two concurrent detections of one finding are one reopen',
+    );
+  });
+
+  it('keeps FOR UPDATE in record_finding, so the guarantee is not incidental', async () => {
+    // A source assertion rather than a behavioural one, deliberately. The test
+    // above would still pass with the lock removed, because findings_guard
+    // would go on skipping OPEN -> OPEN. RES-1 is precisely that the
+    // correctness must stop being accidental, and only the lock establishes it.
+    const [r] = await owner<{ src: string }[]>`
+      SELECT prosrc AS src FROM pg_proc
+       WHERE proname = 'record_finding' AND pronamespace = 'public'::regnamespace`;
+    assert.ok(r, 'record_finding must exist');
+    assert.match(
+      r!.src,
+      /FOR UPDATE/i,
+      'record_finding must hold the row it branches on; without the lock two concurrent detections can both act on a stale state, and the benign outcome is luck',
+    );
+  });
+});
+
+describe('RES-6 · the first observed divergence is never lost', () => {
+  it('keeps first_detail while detail tracks the latest observation', async () => {
+    const s = seed({ detail: { vaultBalance: 100, expected: 500, shortfall: 400 } });
+    await recon.record(s);
+
+    const [one] = await owner<{ first_detail: unknown; detail: unknown }[]>`
+      SELECT first_detail, detail FROM reconciliation_findings WHERE finding_key = ${s.key}`;
+    assert.deepEqual(one!.first_detail, { vaultBalance: 100, expected: 500, shortfall: 400 });
+    assert.deepEqual(one!.detail, one!.first_detail, 'on first sight they agree');
+
+    // The shortfall grows. This is the case RES-6 named: without first_detail
+    // the original 400 is unrecoverable, and the original is what says when
+    // the divergence started and how bad it was before anybody looked.
+    await owner`UPDATE reconciliation_findings
+                   SET last_detected_at = now() - interval '1 hour'
+                 WHERE finding_key = ${s.key}`;
+    await recon.record({ ...s, detail: { vaultBalance: 10, expected: 500, shortfall: 490 } });
+
+    const [two] = await owner<
+      { first_detail: Record<string, number>; detail: Record<string, number>; dc: number }[]
+    >`SELECT first_detail, detail, detection_count AS dc
+        FROM reconciliation_findings WHERE finding_key = ${s.key}`;
+    assert.equal(Number(two!.dc), 2, 'the recurrence was counted');
+    assert.equal(two!.detail.shortfall, 490, 'detail tracks the latest');
+    assert.equal(
+      two!.first_detail.shortfall,
+      400,
+      'first_detail still holds the ORIGINAL shortfall, which is the whole finding',
+    );
+  });
+
+  it('refuses to let first_detail be rewritten, even by the reconciler', async () => {
+    const s = seed({ detail: { shortfall: 7 } });
+    await recon.record(s);
+    await assert.rejects(
+      () => reconSql`UPDATE reconciliation_findings
+                        SET first_detail = '{"shortfall": 0}'::jsonb
+                      WHERE finding_key = ${s.key}`,
+      /RES-6: first_detail is immutable/,
+      'rewriting the original divergence must be refused',
+    );
+    await assert.rejects(
+      () => reconSql`UPDATE reconciliation_findings
+                        SET first_detail = NULL
+                      WHERE finding_key = ${s.key}`,
+      /RES-6: first_detail is immutable/,
+      'erasing the original divergence must be refused',
+    );
+    const [r] = await owner<{ first_detail: Record<string, number> }[]>`
+      SELECT first_detail FROM reconciliation_findings WHERE finding_key = ${s.key}`;
+    assert.equal(r!.first_detail.shortfall, 7, 'and it is unchanged after both attempts');
+  });
+});
+
+describe('RES-3 · denied transitions leave a trace', () => {
+  it('records a denial that the lifecycle itself refuses', async () => {
+    // The motivating case: an operator trying to suppress a FINANCIAL finding.
+    // The lifecycle refuses it, which already worked. Until 0010 the attempt
+    // left no trace at all.
+    const s = seed(); // isFinancial: true
+    await recon.record(s);
+
+    let msg = '';
+    try {
+      await reconSql`UPDATE reconciliation_findings
+                        SET state = 'SUPPRESSED'
+                      WHERE finding_key = ${s.key}`;
+      assert.fail('suppressing a financial finding must be refused');
+    } catch (e) {
+      msg = String((e as Error).message);
+    }
+    assert.ok(msg.length > 0, 'the denial produced an error');
+
+    // The application's error handler, in a NEW transaction, which is the only
+    // place this can happen because the denial aborted its own.
+    await reconSql`SELECT record_denied_transition(
+                     ${s.key}, 'SUPPRESSED', 'operator:carol', ${msg})`;
+
+    const rows = await owner<
+      { actor: string; action: string; target: string; after: Record<string, string> }[]
+    >`SELECT actor, action, target, after FROM audit_log
+        WHERE target = ${s.key} AND action = 'finding.transition_denied'`;
+    assert.equal(rows.length, 1, 'exactly one denial record');
+    assert.equal(rows[0]!.actor, 'operator:carol', 'the actor is recorded');
+    assert.equal(rows[0]!.after.attempted_state, 'SUPPRESSED', 'and what they tried');
+    assert.equal(
+      rows[0]!.after.recorded_by,
+      'phew_reconciler',
+      'and which role wrote it, which is not the same as who tried',
+    );
+  });
+
+  it('counts repeated attempts, which is the point of recording them', async () => {
+    const s = seed();
+    await recon.record(s);
+    for (let i = 0; i < 3; i++) {
+      await reconSql`SELECT record_denied_transition(
+                       ${s.key}, 'SUPPRESSED', 'operator:dave', ${`attempt ${i}`})`;
+    }
+    const [c] = await owner<{ n: string }[]>`
+      SELECT count(*) AS n FROM audit_log
+       WHERE target = ${s.key} AND action = 'finding.transition_denied'`;
+    assert.equal(
+      Number(c!.n),
+      3,
+      '"somebody tried to silence this three times" is the information RES-3 wanted',
+    );
+  });
+
+  it('still forbids every role from writing audit_log directly', async () => {
+    // The sink must not have become a hole. A role may CAUSE an audit row
+    // through a definer function; it must not be able to forge one.
+    for (const [name, sql] of [
+      ['phew_reconciler', reconSql],
+      ['phew_escalator', escSql],
+    ] as const) {
+      await assert.rejects(
+        () => sql`INSERT INTO audit_log (actor, action, target)
+                  VALUES ('forged', 'finding.transition_denied', 'nope')`,
+        /permission denied/i,
+        `${name} must not be able to write audit_log directly`,
+      );
+    }
+  });
+
+  it('recording a denial did not give the escalator the power to author findings', async () => {
+    const [can] = await owner<{ ok: boolean }[]>`
+      SELECT has_function_privilege('phew_escalator',
+        'public.record_finding(text,text,text,text,text,text,boolean,jsonb)',
+        'EXECUTE') AS ok`;
+    assert.equal(can!.ok, false, 'the escalator still cannot author a finding');
+
+    const [canDeny] = await owner<{ ok: boolean }[]>`
+      SELECT has_function_privilege('phew_escalator',
+        'public.record_denied_transition(text,text,text,text)', 'EXECUTE') AS ok`;
+    assert.equal(canDeny!.ok, true, 'but it can record that it was refused');
+  });
+});

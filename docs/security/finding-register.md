@@ -141,6 +141,20 @@ proving the scenario, or the work moved to another milestone.
 | **Closure criteria** | independent review. Not closed by its own tests. |
 | **Owner** | protocol engineering |
 
+### RES-1, RES-3, RES-5, RES-6 — the remaining S1-3 residual findings
+
+| ID | Severity | Status | What was done |
+|---|---|---|---|
+| **RES-1** | 🟠 Medium | **`RESOLVED_PENDING_REVIEW`** | `record_finding` did `INSERT … ON CONFLICT` → `SELECT state` → `UPDATE` with **no row lock**, so two concurrent detections could both branch on a stale state. The outcome was already benign — but only because `findings_guard` skips same-state transitions, which is **incidental correctness**, and a later change making `OPEN → OPEN` meaningful would have broken it silently. `0010` adds `FOR UPDATE` to the read the branch depends on. 2 tests: one behavioural, with **two separate connections** so the sessions genuinely compete (`reopen_count` advances by exactly one); one asserting `FOR UPDATE` is in `pg_proc.prosrc`, **because the behavioural test would still pass with the lock removed**. CI asserts the source too. |
+| **RES-2** | 🔴 High | **OPEN — blocked on O-2g** | **Deliberately untouched.** The lifecycle records *who* acted (`acknowledged_by`, `resolved_by`); it does not verify the actor was *entitled* to act. Attribution is not authorisation. No partial fix was attempted: something that looked like authorisation without being it would be worse than an open finding. |
+| **RES-3** | 🟠 Medium | **OPEN — scope reduced** | Denied transitions left no trace, so an operator repeatedly trying to suppress a financial finding was invisible. `0010` adds `record_denied_transition()`, an append-only SECURITY DEFINER sink callable only by the reconciler and escalator. **It cannot be fully fixed in-database and the migration says so:** a denial aborts its own transaction, PostgreSQL has no autonomous transactions, and `dblink`/`pg_background` would mean a new extension and an outbound connection from the database — more attack surface than the finding justifies. So the record comes from the application in a **new** transaction. Two consequences are documented rather than hidden: a caller that crashes records nothing (the denial still happened and was still refused — the control is intact, only the trace is lost), and the function cannot verify the denial occurred, so it can only ever append. 4 tests, incl. that **no role can write `audit_log` directly**, so the sink did not become a hole. **Still unrecorded:** who *read* the table, and notes-at-resolution. |
+| **RES-5** | 🟠 Medium | **`RESOLVED_PENDING_REVIEW`** | Every DB suite connected as `postgres`, a superuser, for whom RLS is not enforced — which is why **RLS-1 survived 28 passing tests**. Now 34 tests connect as `phew_reconciler`, `phew_escalator` and `phew_api_login`, all `NOSUPERUSER`/`NOBYPASSRLS`, and the S1-3 lifecycle itself is exercised by a policy-governed role. [`role-access-matrix.md`](role-access-matrix.md) measures every privilege per role per statement. **Two latent `0007` defects were found by this change alone**, which is the argument for it. `findings-db.test.ts` still runs as owner, now as a deliberate division: it tests constraint semantics, where RLS is noise. |
+| **RES-6** | 🟡 Low | **`RESOLVED_PENDING_REVIEW`** | `detail` was overwritten on every detection, so the **first** observed divergence was lost once a finding recurred — and for a vault shortfall that grows, the original is what says when it started and how large it was before anybody looked. `0010` adds `first_detail`, written once, immutable by trigger (`NULL → value` once; never `value → other`, never `value → NULL`). 2 tests, including that the reconciler — the role that owns these rows — is refused when it tries to rewrite *or* erase it. **Backfill was deliberately partial:** rows already recurred keep `NULL`, because the original is gone and cannot be invented, and the NULL is the honest record of that. |
+
+**None is `CLOSED`.** Every one was fixed by the person who found it.
+
+---
+
 ### SDF-02 — a SECURITY DEFINER function left executable by PUBLIC
 
 | | |
@@ -210,8 +224,8 @@ proving the scenario, or the work moved to another milestone.
 | Medium/Low open | 15 |
 | `REQUIRES_OWNER_DECISION` | **4** (F-10, O-1, O-8, plus R13/O-9 sign-offs) |
 | Closed this phase | 8 |
-| `RESOLVED_PENDING_REVIEW` | 9 (+S1-3) — RES-4 and SDF-02 added this iteration |
-| Residual findings still open | RES-1, RES-2, RES-3, RES-5, RES-6 |
+| `RESOLVED_PENDING_REVIEW` | **12 (+S1-3)** — RES-1, RES-4, RES-5, RES-6 and SDF-02 |
+| Residual findings still open | **RES-2** (blocked on O-2g) and **RES-3** (scope reduced). Four of six resolved pending review |
 | Independently audited | **0** |
 
 **Phew Run is not secure, not production-ready and not audit-ready.** Three

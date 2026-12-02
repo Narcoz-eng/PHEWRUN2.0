@@ -19,7 +19,7 @@ Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`bd76d27`**
 
 | | Level | State |
 |---|---|---|
-| **A** | Windows local execution | ✅ **427** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
+| **A** | Windows local execution | ✅ **435** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
 | **B** | Linux CI execution | ✅ **all 6 jobs green at `9390035`** (run **#18**, id 46949977675). Also green at `bd76d27` (#14) and `47991b7` (#15). The two held commits are docs-only and provably identical in every executable path — see 2.2 |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
 | **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact |
@@ -47,12 +47,12 @@ for.**
 | HTTP integration | 23 | ✅ | ✅ |
 | reconciliation vs real Postgres | 13 | ✅ | ✅ |
 | **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ✅ at `c8a670f` |
-| **RES-4 escalation lifecycle vs real Postgres**, as the real non-superuser roles | **26** | ✅ | ✅ **run #18** |
+| **escalation + residual findings vs real Postgres**, as the real non-superuser roles | **34** | ✅ | ✅ **run #18** for 26; the 8 RES-1/3/6 tests not yet in CI |
 | LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **84** | ✅ | ✅ at `c8a670f` for 82; a19/a20 not yet in CI |
 | validator harness unit | **10** | ✅ | ✅ **run #18**, 10 passed |
-| **Total executed locally (test-runner tests)** | **427** | **0 failures** | |
+| **Total executed locally (test-runner tests)** | **435** | **0 failures** | |
 
-`183 + 18 + 29 + 13 + 23 + 13 + 28 + 26 = 333`, then `333 + 84 + 10 = 427`.
+`183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`, then `341 + 84 + 10 = 435`.
 Measured 2026-12-02 against a local PostgreSQL 17.6 with migrations
 `0000`–`0009` applied.
 
@@ -64,9 +64,10 @@ Not in the local total, because they cannot run on this host (`OS error
 | validator RPC scenarios — lifecycle 7, token2022 10, adversarial 13, concurrency 3, compute 1 | 34 | ✅ in CI at `bd76d27`, `47991b7`, **`9390035` (#18)** |
 | **validator RPC core-plugin scenarios (R1-a)** | **13** | ✅ **run #18, 13 passed / 0 failed / 0 ignored / 0 filtered, 82.41 s** |
 
-`427 + 47 = 474` distinct tests, **all of which have now executed at least
+`435 + 47 = 482` distinct tests, **all of which have now executed at least
 once**, with 0 failures. The 13 R1-a tests that had executed nowhere ran in
-run #18.
+run #18. Ten tests are at level A only — a19/a20 and the 8 residual-finding
+tests — and both CI guards were raised so a run that omits them fails.
 
 R1 nevertheless stays `MITIGATED`: its closure gate was never execution alone,
 but independent review of what the 13 tests assert, plus R1-b's 13 untested
@@ -204,7 +205,18 @@ Authoritative list with closure criteria:
 [`finding-register.md`](finding-register.md).
 
 **High and above, open:** F-10, R1, R25, O-1, O-2a, O-2d, O-2g/O-3b, O-3a,
-R4, R18, R19, R24.
+R4, R18, R19, R24, **RES-2** (blocked on O-2g).
+
+**Residual S1-3 findings:** RES-1, RES-4, RES-5, RES-6 →
+`RESOLVED_PENDING_REVIEW`. **RES-3** open at reduced scope. **RES-2** open and
+untouched by design — a partial fix that looked like authorisation without
+being it would be worse than the open finding.
+
+**New this iteration:** [`invariant-register.md`](invariant-register.md), 15
+financial invariants with enforcement, adversarial test and evidence per
+invariant. Its weakest entry is **I7** — "only `redeem` can move the vault" is
+load-bearing and currently maintained by reading the source; no test enumerates
+the IDL to assert it. That should be closed before an external audit.
 
 **`RISK_ACCEPTED_PENDING_OWNER_APPROVAL`:** R13, O-9 — carried by engineering
 judgement only, which is not a decision.
@@ -252,7 +264,7 @@ All four: [`owner-decisions.md`](owner-decisions.md).
 | 1 | the audited artifact is the artifact that will be deployed | 🔴 **blocked by F-10** — the single most important prerequisite, unmet |
 | 2 | reproducible build, pinned toolchain, published hash | ✅ |
 | 3 | threat model and invariants written down | ✅ |
-| 4 | a test suite the auditor can run and extend | ✅ **474 distinct, all executed, 0 failures** — 427 local + 47 CI |
+| 4 | a test suite the auditor can run and extend | ✅ **482 distinct, all executed, 0 failures** — 435 local + 47 CI |
 | 5 | known findings disclosed, not hidden | ✅ |
 | 6 | upgrade-authority model decided | 🔴 documented, **not decided** |
 | 7 | database authorization model executed | ✅ both credential directions |

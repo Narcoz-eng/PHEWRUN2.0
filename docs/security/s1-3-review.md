@@ -129,6 +129,28 @@ The brief asked for attention here. Each pair was traced through the actual SQL.
 
 ### RES-1 · `record_finding` takes no row lock — MEDIUM
 
+> **ADDENDUM, 2026-12-02 — RESOLVED IN `0010`, pending review.**
+>
+> One clause: `SELECT state ... FOR UPDATE` on the read the branch depends on.
+> Concurrent callers for the same `finding_key` now serialise and the second
+> observes what the first committed; different findings do not contend,
+> because the lock is per row.
+>
+> **Tested with two genuinely separate connections**, not two awaits on one
+> — which would serialise anyway and prove nothing. A `RESOLVED` finding, two
+> simultaneous `record_finding` calls: both succeed, and `reopen_count`
+> advances by exactly **one**.
+>
+> **A second test asserts `FOR UPDATE` is in the function body**, and that is
+> deliberate rather than lazy. The behavioural test *would still pass with the
+> lock removed*, because `findings_guard` goes on skipping `OPEN → OPEN`. The
+> entire point of RES-1 is that the correctness must stop being accidental, so
+> only the lock's presence establishes it. CI asserts it too, from
+> `pg_proc.prosrc`.
+>
+> `escalation-db.test.ts`, 2 tests, as `phew_reconciler`.
+
+
 It performs `INSERT … ON CONFLICT DO NOTHING`, then `SELECT state`, then
 `UPDATE`, as three statements with no `FOR UPDATE`. Two concurrent detections
 can both read `RESOLVED` and both attempt a reopen.
@@ -160,6 +182,44 @@ claim more. **This is the weakest part of S1-3 and the main reason it is not
 `CLOSED`.**
 
 ### RES-3 · The audit trail records transitions, not reads or attempts — MEDIUM
+
+> **ADDENDUM, 2026-12-02 — PARTIALLY RESOLVED in `0010`. Still open.**
+>
+> **Denied transitions are now recordable, and the limitation is stated rather
+> than hidden.** `record_denied_transition()` is an append-only SECURITY
+> DEFINER sink, callable only by `phew_reconciler` and `phew_escalator`.
+>
+> **It cannot be fixed inside the database alone.** A denied transition
+> raises, which aborts the transaction, which rolls back any audit row written
+> in it. PL/pgSQL has no autonomous transactions; one would need `dblink` or
+> `pg_background` — a new extension and an outbound connection from the
+> database, which is more attack surface than this finding justifies. So the
+> record comes from the **application's** error handler, in a new transaction,
+> after the denial has rolled back.
+>
+> Two consequences, both recorded in the migration and in the function's own
+> `COMMENT`:
+>
+> * a caller that crashes between the denial and the call records nothing. The
+>   denial still happened and was still refused — **the control is intact, only
+>   the trace is lost**;
+> * the function cannot verify that the denial it is told about occurred, so a
+>   role that can call it can record one that did not. It can only ever
+>   APPEND.
+>
+> **Tested**, 4 tests: an operator's attempt to suppress a financial finding is
+> refused and then recorded with the actor, the attempted state and
+> `session_user` (not `current_user` — inside a definer function that is the
+> owner, which tells a reader nothing); three repeated attempts produce three
+> records, because *"somebody tried to silence this three times"* is the
+> information the finding asked for; **no role can write `audit_log`
+> directly**, so the sink did not become a hole; and recording denials did not
+> give the escalator the power to author findings.
+>
+> **Still not recorded:** who *read* the findings table, and the
+> `investigation_notes` content at the time of resolution. RES-3 therefore
+> stays **open** at reduced scope.
+
 
 `audit_log` gets a row per successful state change. It does **not** record:
 
@@ -251,6 +311,31 @@ until the next deadline. **Not applied** — it needs the pager integration
 
 ### RES-5 · DB tests run as superuser, so no RLS posture is tested — MEDIUM
 
+> **ADDENDUM, 2026-12-02 — RESOLVED, pending review.**
+>
+> The stated fix was "extend `runtime-role.test.ts` to cover the findings table
+> once the reconciler credential exists". The credential now exists, and the
+> coverage went further than the fix asked for:
+>
+> | | |
+> |---|---|
+> | `escalation-db.test.ts` | **34 tests** connecting as `phew_reconciler`, `phew_escalator` and `phew_api_login` — all `NOSUPERUSER`, all `NOBYPASSRLS`. The S1-3 lifecycle itself (record → acknowledge → investigate → resolve → reopen) is exercised by a real policy-governed role. |
+> | [`role-access-matrix.md`](role-access-matrix.md) | every privilege measured per role per statement against a from-empty database, rather than read off a `GRANT` line |
+> | `runtime-role.test.ts` | 13 tests, unchanged, as `phew_api_login` |
+>
+> **Two latent `0007` defects were found by exactly this change**, which is the
+> argument for it: `record_finding` left `next_escalation_at` NULL so new
+> findings could never page (9 of 201 affected), and `findings_guard` was
+> SECURITY INVOKER so any non-superuser transition hit `permission denied for
+> table audit_log` — the lifecycle was unusable by the roles it was built for.
+> Neither was visible to a superuser.
+>
+> **`findings-db.test.ts` still connects as the owner**, and that is now a
+> deliberate division rather than an oversight: it tests constraint and trigger
+> *semantics*, where RLS is noise, while `escalation-db.test.ts` tests the
+> *posture*. The posture is no longer untested, which is what the finding said.
+
+
 The defect in §1 existed because every DB suite connects as `postgres`, a
 superuser, which bypasses RLS. `findings-db.test.ts`, `reconcile-db.test.ts`
 and `invariants.test.ts` all share this. The `runtime-role.test.ts` suite is
@@ -262,6 +347,25 @@ place RLS behaviour is genuinely exercised.
 credential exists.
 
 ### RES-6 · `detail` is mutable and overwritten on every detection — LOW
+
+> **ADDENDUM, 2026-12-02 — RESOLVED IN `0010`, pending review.**
+>
+> `first_detail` is written once by `record_finding` and made immutable by
+> trigger: settable `NULL → value` exactly once, never `value → other value`
+> and never `value → NULL`. `detail` keeps its meaning as the latest
+> observation.
+>
+> **Tested**, 2 tests: a shortfall of 400 that grows to 490 leaves
+> `detail.shortfall = 490` and `first_detail.shortfall = 400`; and the
+> reconciler — the role that owns these rows — is refused when it tries to
+> rewrite *or* erase `first_detail`.
+>
+> **Backfill was deliberately partial.** Rows with `detection_count <= 1` got
+> `first_detail = detail`, because for those the current detail *is* the first.
+> Rows that had already recurred keep `first_detail = NULL`, because the
+> original is gone and cannot be invented — and the NULL is itself the honest
+> record of that. The column comment says so.
+
 
 `record_finding` sets `detail = p_detail` each time, so the **first** observed
 divergence values are lost once it recurs with different numbers. For a vault
@@ -313,11 +417,15 @@ rather than folding them into a test count, which is why
 
 | ID | Status |
 |---|---|
-| **RES-1** | open |
-| **RES-2** — authorisation is attribution, not authorisation | open, **blocked on O-2g** |
-| **RES-3** — audit records immutable and sufficient | open |
-| **RES-5** | open |
-| **RES-6** | open |
+| ID | Status | Evidence |
+|---|---|---|
+| **RES-1** — `record_finding` takes no row lock | **`RESOLVED_PENDING_REVIEW`** | `0010` adds `FOR UPDATE`; 2 tests, one behavioural with two separate connections, one asserting the lock is in the function body because the behavioural test cannot distinguish correct from accidentally-correct |
+| **RES-2** — authorisation is attribution, not authorisation | **OPEN**, **blocked on O-2g** | **untouched, deliberately.** The lifecycle records *who* acted; it does not verify they were *entitled* to. No fix is attempted, because a fix that looked like authorisation without being it would be worse than the open finding |
+| **RES-3** — the audit trail records transitions, not attempts | **OPEN**, scope reduced | denied transitions are now recordable (4 tests); who *read* the table, and notes-at-resolution, are still not recorded. Cannot be fully fixed in-database: a denial aborts its own transaction and PostgreSQL has no autonomous transactions |
+| **RES-4** — escalation deadline never re-armed | **`RESOLVED_PENDING_REVIEW`** | `0008`; 26 tests as real non-superuser roles |
+| **RES-5** — DB tests run as superuser, so no RLS posture is tested | **`RESOLVED_PENDING_REVIEW`** | 34 tests across three real `NOSUPERUSER`/`NOBYPASSRLS` roles, plus the measured role-access matrix. Two latent `0007` defects were found by this change alone |
+| **RES-6** — `detail` overwritten on every detection | **`RESOLVED_PENDING_REVIEW`** | `0010` adds immutable `first_detail`; 2 tests |
 
-RES-4 is the only one resolved this iteration, and it is resolved pending
-review.
+**Four of six resolved pending review, one open at reduced scope, one
+untouched and blocked.** None is `CLOSED`: every one of them was fixed by the
+same person who found it, and this document is still a self-review.

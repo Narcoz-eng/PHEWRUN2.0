@@ -25,7 +25,8 @@ superseded figure can be mistaken for a retracted one:
 | **396** | test-runner tests, measured 2026-12-01 | ⚠️ **superseded.** Correct when measured, before RES-4 and R1-a existed |
 | **420** | measured after RES-4 | ⚠️ **superseded.** Before the 2 catalog tests and 3 encoding tests below |
 | **425** | measured 2026-12-02, earlier | ⚠️ **superseded.** Before the 2 adversarial tests the invariant register exposed |
-| **427** | test-runner tests, measured 2026-12-02 | ✅ **canonical** |
+| **427** | measured 2026-12-02, after run #18 | ⚠️ **superseded.** Before the 8 residual-finding tests (`0010`) |
+| **435** | test-runner tests, measured 2026-12-02 | ✅ **canonical** |
 
 A superseded figure was true of a smaller codebase; a retracted figure was
 never true. Both are listed because a reader who finds **396** in an older
@@ -51,14 +52,14 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 | HTTP integration (`test:http`) | `node:test` | 23 | 23 | 0 | 0 | 0 |
 | reconciliation vs Postgres (`test:reconcile`) | `node:test` | 13 | 13 | 0 | 0 | 0 |
 | **S1-3 findings vs Postgres** (`test:findings`) | `node:test` | 28 | 28 | 0 | 0 | 0 |
-| **RES-4 escalation vs Postgres** (`test:escalation`) | `node:test` | **26** | 26 | 0 | 0 | 0 |
-| **subtotal, node:test** | | **333** | **333** | **0** | **0** | **0** |
+| **RES-4 + RES-1/3/6 escalation & residuals vs Postgres** (`test:escalation`) | `node:test` | **34** | 34 | 0 | 0 | 0 |
+| **subtotal, node:test** | | **341** | **341** | **0** | **0** | **0** |
 | LiteSVM integration, 9 binaries (1.2) | `cargo test` | **84** | 84 | 0 | 0 | 0 |
 | validator harness unit (`cargo test --lib`) | `cargo test` | **10** | 10 | 0 | 0 | 0 |
-| **TOTAL LOCAL** | | **427** | **427** | **0** | **0** | **0** |
+| **TOTAL LOCAL** | | **435** | **435** | **0** | **0** | **0** |
 
-Arithmetic, shown: `183 + 18 + 29 + 13 + 23 + 13 + 28 + 26 = 333`; then
-`333 + 84 + 10 = 427`.
+Arithmetic, shown: `183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`; then
+`341 + 84 + 10 = 435`.
 
 Every figure above is from a runner line in a run on **2026-12-02**, on this
 host, against a local PostgreSQL 17.6 with migrations `0000`-`0009` applied.
@@ -69,7 +70,8 @@ The three suite sizes that changed since the previous revision:
 | `test:escalation` | 24 | **26** | +2 catalog tests that assert no SECURITY DEFINER function is PUBLIC-executable (the SDF-02 defect, below) |
 | validator harness unit | 7 | **10** | +3 golden-vector tests for the mpl-core plugin encodings added for R1-a |
 | LiteSVM `adversarial.rs` | 13 | **15** | +2 from the **invariant register** (`invariant-register.md`): `a19_a_redeemed_position_cannot_be_redeemed_again_by_a_new_owner` (I11) and `a20_one_asset_can_back_only_one_position` (I1). Both invariants had **no test at all**; mapping the suite onto the invariants is what exposed them |
-| **local total** | 420 | **427** | `420 + 2 + 3 + 2 = 427`, and nothing else |
+| `test:escalation` (again) | 26 | **34** | +8 for RES-1 (2), RES-6 (2) and RES-3 (4), the residual findings `0010` addresses |
+| **local total** | 420 | **435** | `420 + 2 + 3 + 2 + 8 = 435`, and nothing else |
 
 **Why the LiteSVM figure moved.** Not a recount. Two invariants — "a redeemed
 position cannot be restored or duplicated" and "exactly one position per
@@ -159,11 +161,11 @@ neither is cited as evidence for it.
 
 | | |
 |---|---|
-| Local tests, executed | **427** |
+| Local tests, executed | **435** |
 | + CI-only tests, **all executed in run #18** | 47 |
-| **Distinct tests across both environments** | **474** |
+| **Distinct tests across both environments** | **482** |
 
-`427 + 47 = 474`. **All 474 have now executed at least once**, 0 failures, 0
+`435 + 47 = 482`. **All 482 have now executed at least once**, 0 failures, 0
 skipped, 0 ignored, 0 filtered.
 
 ### 2.1 Written, compiled, executed, passed - kept apart
@@ -172,17 +174,19 @@ The brief requires these four states distinguished rather than collapsed.
 
 | State | Count | Which |
 |---|---:|---|
-| **Written** | 474 | everything in this inventory |
-| **Compiled / loaded without error** | 474 | the Rust suites compile with no warnings; the node suites typecheck (`tsc` clean) |
-| **Executed at least once** | **474** | 427 locally, 47 in CI run #18 |
-| **Passed** | **474** | 0 failures anywhere |
-| **Executed in CI** | **472** | the 2 new `adversarial.rs` tests (a19, a20) have run **locally only** so far; the CI run that will execute them has not been started. The LiteSVM guard has been raised from >= 82 to >= 84 so a CI run that silently omits them fails |
-| **Executed locally** | 427 | the 47 validator scenarios cannot run on this host |
+| **Written** | 482 | everything in this inventory |
+| **Compiled / loaded without error** | 482 | the Rust suites compile with no warnings; the node suites typecheck (`tsc` clean) |
+| **Executed at least once** | **482** | 435 locally, 47 in CI run #18 |
+| **Passed** | **482** | 0 failures anywhere |
+| **Executed in CI** | **472** | the 10 newest tests have run **locally only** so far: `adversarial.rs` a19/a20, and the 8 residual-finding tests in `escalation-db.test.ts`. The CI run that will execute them has not been started |
+| **Executed locally** | 435 | the 47 validator scenarios cannot run on this host |
 | **Executed nowhere** | **0** | |
 
-The one honest caveat: **a19 and a20 are at level A only.** They are counted
-as executed because they executed, and as not-yet-CI-verified because they have
-not. That distinction is the whole point of this section.
+The honest caveat: **10 tests are at level A only.** They are counted as
+executed because they executed, and as not-yet-CI-verified because they have
+not. Both CI guards were raised so a run that silently omits them fails —
+LiteSVM from >= 82 to >= 84, escalation from >= 26 to >= 34 — but a raised
+guard is a promise about the next run, not evidence from a past one.
 
 ---
 
@@ -419,26 +423,26 @@ cd ../validator && cargo test --lib                   # 10
 
 | Category | Count | Level |
 |---|---:|---|
-| **Test-runner tests executed locally** | **427** | A |
+| **Test-runner tests executed locally** | **435** | A |
 | Test-runner tests executable in CI only, **all executed in run #18** | 47 | B, D, F |
 | Test-runner tests written but never executed anywhere | **0** | — |
-| **Distinct tests** | **474** | |
-| of those, executed in CI | 472 | the 2 new `adversarial.rs` tests are level A only so far |
+| **Distinct tests** | **482** | |
+| of those, executed in CI | 472 | 10 tests are level A only so far: a19/a20 and the 8 residual-finding tests |
 | SQL assertion lines | 22 | A, B |
 | Migration-embedded verification blocks (0009 only, enumerated) | 3 | A, B |
 | Preflight check executions | 46 (23 × 2 directions) | A, B |
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**427 is the official local total**, measured 2026-12-02.
+**435 is the official local total**, measured 2026-12-02.
 Superseded figures, kept so the trail is auditable: **434** retracted (not
 reconstructable), **418** superseded (folded 22 SQL assertions into the test
 total), **396** superseded (correct at the time, before RES-4 and R1-a),
 **420** superseded (before the 2 catalog tests and the 3 encoding tests),
 **425** superseded (before the 2 adversarial tests the invariant register
-exposed).
+exposed), **427** superseded (before the 8 residual-finding tests).
 
-**All 474 distinct tests have now executed, with 0 failures.** The 13 R1-a
+**All 482 distinct tests have now executed, with 0 failures.** The 13 R1-a
 tests that had executed nowhere ran in run #18: 13 passed, 0 failed, 0 ignored,
 0 filtered, 82.41 s.
 

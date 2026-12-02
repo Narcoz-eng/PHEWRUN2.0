@@ -451,6 +451,41 @@ jobs:
       # The same assertion straight from the catalog, independent of the
       # migration's own verification block. A migration that silently stopped
       # checking would still pass its own check.
+      # ── RES-1, RES-3, RES-6 (0010) ───────────────────────────────────────
+      #
+      # RES-1: record_finding did INSERT/SELECT/UPDATE with no FOR UPDATE, so
+      #   two concurrent detections could both branch on a stale state. The
+      #   outcome was benign only because findings_guard skips same-state
+      #   transitions - incidental correctness, which is what the review
+      #   objected to. Now FOR UPDATE.
+      # RES-6: `detail` was overwritten on every detection, so the FIRST
+      #   observed divergence was lost once a finding recurred. `first_detail`
+      #   is written once and made immutable by trigger.
+      # RES-3: denied transitions left no trace. Only PARTIALLY fixed, and the
+      #   migration says why: a denial aborts its own transaction, PostgreSQL
+      #   has no autonomous transactions, so the record must come from the
+      #   application in a NEW transaction via record_denied_transition().
+      - name: apply the residual-findings migration (0010)
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0010_residual_findings.sql
+        working-directory: backend
+
+      - name: 0010 is idempotent
+        run: psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -f drizzle/0010_residual_findings.sql
+        working-directory: backend
+
+      # RES-1 is a property of the function body, not of any observable
+      # behaviour: with the lock removed the suite still passes, because
+      # findings_guard goes on skipping OPEN -> OPEN. Only this assertion
+      # distinguishes "correct" from "accidentally correct".
+      - name: record_finding holds the row it branches on (RES-1)
+        run: |
+          src=$(psql -t -A -d "$DATABASE_URL" -c "SELECT prosrc FROM pg_proc WHERE proname = 'record_finding' AND pronamespace = 'public'::regnamespace")
+          [ -n "$src" ] || { echo "::error::record_finding is missing"; exit 1; }
+          echo "$src" | grep -qi "FOR UPDATE" \
+            || { echo "::error::RES-1: record_finding has no FOR UPDATE; two concurrent detections can both branch on a stale state"; exit 1; }
+          echo "RES-1: FOR UPDATE present"
+        working-directory: backend
+
       - name: no SECURITY DEFINER function is EXECUTEable by PUBLIC
         run: |
           bad=$(psql -t -A -d "$DATABASE_URL" -c "SELECT coalesce(string_agg(p.proname, ', '), '') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.prosecdef AND has_function_privilege('public', p.oid, 'EXECUTE')")
@@ -503,8 +538,9 @@ jobs:
           f=$(grep -oE '^. fail [0-9]+' /tmp/escalation.log | grep -oE '[0-9]+' || echo 1)
           echo "escalation tests: $p passed, $f failed"
           [ "$f" -eq 0 ] || { echo "::error::escalation lifecycle failures"; exit 1; }
-          # 24 lifecycle tests + 2 catalog tests added with 0009.
-          [ "$p" -ge 26 ] || { echo "::error::expected >=26, got $p"; exit 1; }
+          # 24 lifecycle + 2 catalog (0009) + 8 residual-finding (0010) = 34.
+          #   RES-1 2, RES-6 2, RES-3 4.
+          [ "$p" -ge 34 ] || { echo "::error::expected >=34, got $p"; exit 1; }
         working-directory: backend
 
       # A finding with a NULL deadline is never claimable and would never
