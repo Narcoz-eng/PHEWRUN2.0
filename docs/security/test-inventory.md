@@ -26,7 +26,8 @@ superseded figure can be mistaken for a retracted one:
 | **420** | measured after RES-4 | ⚠️ **superseded.** Before the 2 catalog tests and 3 encoding tests below |
 | **425** | measured 2026-12-02, earlier | ⚠️ **superseded.** Before the 2 adversarial tests the invariant register exposed |
 | **427** | measured 2026-12-02, after run #18 | ⚠️ **superseded.** Before the 8 residual-finding tests (`0010`) |
-| **435** | test-runner tests, measured 2026-12-02 | ✅ **canonical** |
+| **435** | measured 2026-12-02 | ⚠️ **superseded.** Before `a21` (owner requirement I16) |
+| **436** | test-runner tests, measured 2026-12-03 | ✅ **canonical** |
 
 A superseded figure was true of a smaller codebase; a retracted figure was
 never true. Both are listed because a reader who finds **396** in an older
@@ -54,12 +55,12 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 | **S1-3 findings vs Postgres** (`test:findings`) | `node:test` | 28 | 28 | 0 | 0 | 0 |
 | **RES-4 + RES-1/3/6 escalation & residuals vs Postgres** (`test:escalation`) | `node:test` | **34** | 34 | 0 | 0 | 0 |
 | **subtotal, node:test** | | **341** | **341** | **0** | **0** | **0** |
-| LiteSVM integration, 9 binaries (1.2) | `cargo test` | **84** | 84 | 0 | 0 | 0 |
+| LiteSVM integration, 9 binaries (1.2) | `cargo test` | **85** | 85 | 0 | 0 | 0 |
 | validator harness unit (`cargo test --lib`) | `cargo test` | **10** | 10 | 0 | 0 | 0 |
-| **TOTAL LOCAL** | | **435** | **435** | **0** | **0** | **0** |
+| **TOTAL LOCAL** | | **436** | **436** | **0** | **0** | **0** |
 
 Arithmetic, shown: `183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`; then
-`341 + 84 + 10 = 435`.
+`341 + 85 + 10 = 436`.
 
 Every figure above is from a runner line in a run on **2026-12-02**, on this
 host, against a local PostgreSQL 17.6 with migrations `0000`-`0009` applied.
@@ -71,7 +72,8 @@ The three suite sizes that changed since the previous revision:
 | validator harness unit | 7 | **10** | +3 golden-vector tests for the mpl-core plugin encodings added for R1-a |
 | LiteSVM `adversarial.rs` | 13 | **15** | +2 from the **invariant register** (`invariant-register.md`): `a19_a_redeemed_position_cannot_be_redeemed_again_by_a_new_owner` (I11) and `a20_one_asset_can_back_only_one_position` (I1). Both invariants had **no test at all**; mapping the suite onto the invariants is what exposed them |
 | `test:escalation` (again) | 26 | **34** | +8 for RES-1 (2), RES-6 (2) and RES-3 (4), the residual findings `0010` addresses |
-| **local total** | 420 | **435** | `420 + 2 + 3 + 2 + 8 = 435`, and nothing else |
+| LiteSVM `adversarial.rs` (again) | 15 | **16** | +1: `a21`, five transfer hops of a redeemed position never restore redemption rights — the owner's **I16** mandatory regression test 10 |
+| **local total** | 420 | **436** | `420 + 2 + 3 + 2 + 8 + 1 = 436`, and nothing else |
 
 **Why the LiteSVM figure moved.** Not a recount. Two invariants — "a redeemed
 position cannot be restored or duplicated" and "exactly one position per
@@ -95,7 +97,7 @@ the correct reason, and the buyer is paid nothing.
 | Binary | tests |
 |---|---:|
 | `coreplugins.rs` — **R1**, plugin-bearing Core assets | **21** |
-| `adversarial.rs` | **15** |
+| `adversarial.rs` | **16** |
 | `token2022.rs` | 13 |
 | `protocol.rs` | 9 |
 | `concurrent.rs` | 8 |
@@ -103,7 +105,7 @@ the correct reason, and the buyer is paid nothing.
 | `freeze.rs` | 5 |
 | `lifecycle.rs` | 5 |
 | `smoke.rs` | 1 |
-| **total** | **84** |
+| **total** | **85** |
 
 Plus **2 empty harnesses** (the crate's `lib` unittest target and its
 doc-tests), each reporting `running 0 tests`. **Correctly excluded** from the
@@ -126,14 +128,14 @@ to nothing fails the build.
 
 | Suite | tests | Why not local | Where executed |
 |---|---:|---|---|
-| validator RPC scenarios - `rpc_lifecycle` 7, `rpc_token2022` 10, `rpc_adversarial` 13, `rpc_concurrency` 3, `rpc_compute` 1, **`rpc_core_plugins` 13** | **47** | `solana-test-validator` cannot start on this host. Re-confirmed 2026-12-02: panic at `solana-test-validator.rs:119` with `Os { code: 1314 }` = `ERROR_PRIVILEGE_NOT_HELD`, raised creating a symlink in the ledger directory. | **Linux CI only** |
+| validator RPC scenarios - `rpc_lifecycle` 7, `rpc_token2022` 10, `rpc_adversarial` 13, `rpc_concurrency` 3, `rpc_compute` 1, `rpc_core_plugins` 13, **`rpc_transferability` 6** | **53** | `solana-test-validator` cannot start on this host. Re-confirmed 2026-12-02: panic at `solana-test-validator.rs:119` with `Os { code: 1314 }` = `ERROR_PRIVILEGE_NOT_HELD`, raised creating a symlink in the ledger directory. | **Linux CI only** |
 
-`7 + 10 + 13 + 3 + 1 + 13 = 47`.
+`7 + 10 + 13 + 3 + 1 + 13 + 6 = 53`.
 
-**These 47 are NOT in the local total.** Including them would claim local
+**These 53 are NOT in the local total.** Including them would claim local
 execution of tests that provably cannot run here.
 
-**All 47 have now executed**, in run **#18** (id 46949977675, commit
+**47 of the 53 have executed**, in run **#18** (id 46949977675, commit
 `9390035`), job `validator`, **conclusion success**. Per-binary, from the run's
 `validator harness suite totals` notice annotation:
 
@@ -159,14 +161,21 @@ nowhere". That is now wrong, and run #18 is why.** The claim stood through
 runs #16 and #17, which failed for reasons unrelated to this suite, and
 neither is cited as evidence for it.
 
+**The 6 `rpc_transferability` tests have NOT executed.** They are invariant
+**I16**, the owner's unrestricted-transferability requirement, in all three
+lifecycle states. Written, compiling with no warnings, never run - this host
+cannot start a validator and the commit carrying them is unpushed. The
+accounting step now requires the binary **by name** and a total of >= 63.
+
 | | |
 |---|---|
-| Local tests, executed | **435** |
-| + CI-only tests, **all executed in run #18** | 47 |
-| **Distinct tests across both environments** | **482** |
+| Local tests, executed | **436** |
+| + CI-only tests executed in run #18 | 47 |
+| + CI-only tests **written, never executed** | **6** |
+| **Distinct tests across both environments** | **489** |
 
-`435 + 47 = 482`. **All 482 have now executed at least once**, 0 failures, 0
-skipped, 0 ignored, 0 filtered.
+`436 + 47 + 6 = 489`. **483 of 489 have executed at least once**, 0 failures,
+0 skipped, 0 ignored, 0 filtered. **6 have executed nowhere.**
 
 ### 2.1 Written, compiled, executed, passed - kept apart
 
@@ -174,19 +183,28 @@ The brief requires these four states distinguished rather than collapsed.
 
 | State | Count | Which |
 |---|---:|---|
-| **Written** | 482 | everything in this inventory |
-| **Compiled / loaded without error** | 482 | the Rust suites compile with no warnings; the node suites typecheck (`tsc` clean) |
-| **Executed at least once** | **482** | 435 locally, 47 in CI run #18 |
-| **Passed** | **482** | 0 failures anywhere |
-| **Executed in CI** | **472** | the 10 newest tests have run **locally only** so far: `adversarial.rs` a19/a20, and the 8 residual-finding tests in `escalation-db.test.ts`. The CI run that will execute them has not been started |
-| **Executed locally** | 435 | the 47 validator scenarios cannot run on this host |
-| **Executed nowhere** | **0** | |
+| **Written** | 489 | everything in this inventory |
+| **Compiled / loaded without error** | 489 | the Rust suites compile with no warnings; the node suites typecheck (`tsc` clean) |
+| **Executed at least once** | **483** | 436 locally, 47 in CI run #18 |
+| **Passed** | **483** | 0 failures anywhere |
+| **Executed in CI** | **472** | 11 locally-executed tests have not reached CI: `adversarial.rs` a19/a20/a21, and the 8 residual-finding tests in `escalation-db.test.ts` |
+| **Executed locally** | 436 | the 53 validator scenarios cannot run on this host |
+| **Executed nowhere** | **6** | `rpc_transferability.rs` t1-t6, invariant I16 at level F |
 
-The honest caveat: **10 tests are at level A only.** They are counted as
-executed because they executed, and as not-yet-CI-verified because they have
-not. Both CI guards were raised so a run that silently omits them fails —
-LiteSVM from >= 82 to >= 84, escalation from >= 26 to >= 34 — but a raised
-guard is a promise about the next run, not evidence from a past one.
+Two honest caveats.
+
+**11 tests are at level A only.** They executed, and they have not been
+CI-verified. Every guard was raised so a run that omits them fails — LiteSVM
+>= 85, escalation >= 34, validator >= 63 — but **a raised guard is a promise
+about the next run, not evidence from a past one.**
+
+**6 tests have executed nowhere**: `rpc_transferability.rs` t1-t6. The owner
+requirement they cover says not to claim completion until the behaviour is
+demonstrated by executed tests, so completion is **not** claimed for them.
+Their twelve requirements do each have executed evidence at level C or F from
+other suites; the per-requirement table is in
+[`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md)
+section 5.
 
 ---
 
@@ -423,28 +441,30 @@ cd ../validator && cargo test --lib                   # 10
 
 | Category | Count | Level |
 |---|---:|---|
-| **Test-runner tests executed locally** | **435** | A |
-| Test-runner tests executable in CI only, **all executed in run #18** | 47 | B, D, F |
-| Test-runner tests written but never executed anywhere | **0** | — |
-| **Distinct tests** | **482** | |
-| of those, executed in CI | 472 | 10 tests are level A only so far: a19/a20 and the 8 residual-finding tests |
+| **Test-runner tests executed locally** | **436** | A |
+| Test-runner tests executable in CI only, executed in run #18 | 47 | B, D, F |
+| Test-runner tests written but **never executed anywhere** | **6** | `rpc_transferability.rs`, invariant I16 |
+| **Distinct tests** | **489** | |
+| of those, executed in CI | 472 | 11 are level A only; 6 have executed nowhere |
 | SQL assertion lines | 22 | A, B |
 | Migration-embedded verification blocks (0009 only, enumerated) | 3 | A, B |
 | Preflight check executions | 46 (23 × 2 directions) | A, B |
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**435 is the official local total**, measured 2026-12-02.
+**436 is the official local total**, measured 2026-12-03.
 Superseded figures, kept so the trail is auditable: **434** retracted (not
 reconstructable), **418** superseded (folded 22 SQL assertions into the test
 total), **396** superseded (correct at the time, before RES-4 and R1-a),
 **420** superseded (before the 2 catalog tests and the 3 encoding tests),
 **425** superseded (before the 2 adversarial tests the invariant register
-exposed), **427** superseded (before the 8 residual-finding tests).
+exposed), **427** superseded (before the 8 residual-finding tests), **435**
+superseded (before `a21`).
 
-**All 482 distinct tests have now executed, with 0 failures.** The 13 R1-a
+**483 of 489 distinct tests have executed, with 0 failures.** The 13 R1-a
 tests that had executed nowhere ran in run #18: 13 passed, 0 failed, 0 ignored,
-0 filtered, 82.41 s.
+0 filtered, 82.41 s. **Six have executed nowhere** - `rpc_transferability.rs`,
+invariant I16 - and are reported as written, not as evidence.
 
 **R1 still stays `MITIGATED`.** Its remaining closure gate was never execution
 alone — it is independent review of what those 13 tests assert, plus R1-b's 13

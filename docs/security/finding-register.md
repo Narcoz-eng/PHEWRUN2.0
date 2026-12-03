@@ -187,6 +187,36 @@ proving the scenario, or the work moved to another milestone.
 | **F-14** | `MITIGATED` | repair-path duplication fixed (`UPSERT_NFT_OWNER`), covered by the "clean on the second run" test. **The alert path is now covered by S1-3.** |
 | **R26** | `CLOSED` | dev-dependency changed the artifact; three isolated workspaces; artifact hash unchanged across adding `tests/validator` |
 
+### I16-C — `Disposition::Burn` would make a redeemed NFT non-transferable
+
+| | |
+|---|---|
+| **Severity** | 🟠 **High if built as designed.** Currently **latent**: `finalize_nft` has no on-chain effect, so nothing is broken today. |
+| **Status** | **`REQUIRES_OWNER_DECISION`** — identified, analysed, **not fixed**. The correction changes production behaviour. |
+| **Component** | `redeem`'s `disposition` argument · `LockPosition.disposition` · `finalize_nft` · O-15 |
+| **The conflict** | The owner requirement of 2026-12-02 makes **unrestricted NFT transferability in every lifecycle state** a product invariant (I16), including **already-redeemed** positions. `redeem` stores a claimant-chosen `Disposition::{Burn, Keep}`, and `finalize_nft`'s source comment states the Core-side effects *"are applied by the caller's follow-up CPI in a later milestone"*. **A burn makes requirement 8 — "already redeemed NFT remains freely transferable and sellable" — impossible**, because the asset will not exist. |
+| **The sharper problem** | `finalize_nft` is **permissionless by design** — *"the user, our crank, or any third party may land it"* — and its only signer, `cranker`, is unconstrained. So the disposition is chosen by the **redeemer**, stored, and executable by **anyone, later**. Since a redeemed position must remain sellable: Alice redeems with `Burn`, sells the emptied NFT to Bob, and **any stranger** then lands `finalize_nft` and burns **Bob's** asset — executing a choice Bob never made, on property Bob now owns. That is a third party destroying a current owner's asset, not merely a transferability question. |
+| **Not hypothetical** | every redemption in every suite passes `disposition = 0`. Level F asserts it today: `tests/validator/tests/rpc_lifecycle.rs:199` — `assert_eq!(p.disposition, Some(0), "disposition BURN was recorded")`. **Every position redeemed so far carries a stored instruction to burn its NFT**, awaiting an implementation that must not be written as specified. |
+| **Why a delegate cannot be the workaround** | mpl-core's `BurnV1` needs the asset owner or a `PermanentBurnDelegate`. The protocol **cannot hold one**, and this is measured: `f9` and `r1_18` show `AddPluginV1` for `PermanentBurnDelegate` is refused `Custom(9)` `Invalid Authority` for the owner **and** a stranger, because the asset's update authority is the collection and the collection's is the `config` PDA. **The structural protection against a hostile seizure also blocks our own burn** — a good outcome, and it means this must be resolved in the design rather than worked around. |
+| **Smallest correction (proposal)** | (1) **`finalize_nft` never burns** — restrict its Core effect to the attribute flip `status: ACTIVE → REDEEMED`, signed by the `config` PDA: cosmetic, idempotent, retryable, preserves the asset, keeps the instruction permissionless. (2) **Drop `Disposition` from the redemption path**, or keep the argument inert as a display preference — removing the mechanism beats constraining who may fire it. (3) If burning is wanted, make it a **separate instruction requiring the current owner's signature**, so it is the owner destroying their own asset. Item 1 alone resolves the conflict; 2 and 3 remove the class. No migration needed: nothing has ever read `disposition` on chain. |
+| **What must NOT be done instead** | adding a check to `redeem` or to transfers that blocks a sale while locked or after redemption. That would trade the product invariant for a problem the vault's PDA authority already solves. |
+| **Full analysis** | [`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md) §3 |
+| **Owner** | **you** — this is a production behaviour change |
+
+---
+
+### I16 — unrestricted transferability, tested in all three lifecycle states
+
+| | |
+|---|---|
+| **Status** | **partially evidenced.** All twelve mandatory regression requirements have executed evidence at level C or F; **five have level-F evidence written but not yet executed.** |
+| **New tests** | `a21_repeated_transfers_never_restore_redemption_rights` (level C, **executed**): five real `TransferV1` hops on a redeemed position, five `6005` refusals, zero paid, terms never drifted at any hop. `tests/validator/tests/rpc_transferability.rs` `t1`–`t6` (level F, **written and compiling, NOT executed**) — locked / matured / redeemed states, the listed-position case, repeated transfers, and an unauthorized direct vault withdrawal signed by the NFT's legitimate owner. |
+| **Already covered, and better than expected** | `l2` uses a real **86,400-second** lock and already asserted `unlock_ts`, `amount_received`, `created_ts` and `original_depositor` unchanged across a transfer, plus "the buyer cannot redeem before maturity". Requirements 1, 3, 4, 5, 7 and 11 were therefore already met at level C before this iteration. |
+| **The refusal code is part of the invariant** | the buyer of a redeemed position must get `6005` `AlreadyRedeemed`, never `6000` `NotAssetOwner` — the buyer *is* the owner, so `6000` would be false, and a UI shown it could not tell an emptied position from a stolen one. Guaranteed by ordering: the `is_redeemed` check precedes the owner check. |
+| **No defect found** | the protocol attaches no freeze or transfer-blocking plugin and `redeem` performs no Core CPI, so it never took the power to restrict a transfer. Transferability holds by construction, not by a check that could be deleted. |
+
+---
+
 ### I1 / I11 — two financial invariants that had no test
 
 | | |

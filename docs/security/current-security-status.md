@@ -19,7 +19,7 @@ Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`bd76d27`**
 
 | | Level | State |
 |---|---|---|
-| **A** | Windows local execution | ✅ **435** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
+| **A** | Windows local execution | ✅ **436** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
 | **B** | Linux CI execution | ✅ **all 6 jobs green at `9390035`** (run **#18**, id 46949977675). Also green at `bd76d27` (#14) and `47991b7` (#15). The two held commits are docs-only and provably identical in every executable path — see 2.2 |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
 | **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact |
@@ -48,11 +48,11 @@ for.**
 | reconciliation vs real Postgres | 13 | ✅ | ✅ |
 | **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ✅ at `c8a670f` |
 | **escalation + residual findings vs real Postgres**, as the real non-superuser roles | **34** | ✅ | ✅ **run #18** for 26; the 8 RES-1/3/6 tests not yet in CI |
-| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **84** | ✅ | ✅ at `c8a670f` for 82; a19/a20 not yet in CI |
+| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **85** | ✅ | ✅ at `c8a670f` for 82; a19/a20/a21 not yet in CI |
 | validator harness unit | **10** | ✅ | ✅ **run #18**, 10 passed |
-| **Total executed locally (test-runner tests)** | **435** | **0 failures** | |
+| **Total executed locally (test-runner tests)** | **436** | **0 failures** | |
 
-`183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`, then `341 + 84 + 10 = 435`.
+`183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`, then `341 + 85 + 10 = 436`.
 Measured 2026-12-02 against a local PostgreSQL 17.6 with migrations
 `0000`–`0009` applied.
 
@@ -63,11 +63,16 @@ Not in the local total, because they cannot run on this host (`OS error
 |---|---|---|
 | validator RPC scenarios — lifecycle 7, token2022 10, adversarial 13, concurrency 3, compute 1 | 34 | ✅ in CI at `bd76d27`, `47991b7`, **`9390035` (#18)** |
 | **validator RPC core-plugin scenarios (R1-a)** | **13** | ✅ **run #18, 13 passed / 0 failed / 0 ignored / 0 filtered, 82.41 s** |
+| **validator RPC transferability scenarios (I16)** | **6** | 🔴 **written, compiling, executed NOWHERE** |
 
-`435 + 47 = 482` distinct tests, **all of which have now executed at least
-once**, with 0 failures. The 13 R1-a tests that had executed nowhere ran in
-run #18. Ten tests are at level A only — a19/a20 and the 8 residual-finding
-tests — and both CI guards were raised so a run that omits them fails.
+`436 + 47 + 6 = 489` distinct tests. **483 have executed at least once**, with
+0 failures; the 13 R1-a tests that had executed nowhere ran in run #18.
+
+**Six have executed nowhere:** `rpc_transferability.rs` t1–t6, invariant
+**I16**. Eleven more are at level A only — a19/a20/a21 and the 8
+residual-finding tests. Every guard was raised so a run that omits any of them
+fails (LiteSVM ≥85, escalation ≥34, validator ≥63), but a raised guard is a
+promise about the next run, not evidence from a past one.
 
 R1 nevertheless stays `MITIGATED`: its closure gate was never execution alone,
 but independent review of what the 13 tests assert, plus R1-b's 13 untested
@@ -212,11 +217,26 @@ R4, R18, R19, R24, **RES-2** (blocked on O-2g).
 untouched by design — a partial fix that looked like authorisation without
 being it would be worse than the open finding.
 
-**New this iteration:** [`invariant-register.md`](invariant-register.md), 15
-financial invariants with enforcement, adversarial test and evidence per
-invariant. Its weakest entry is **I7** — "only `redeem` can move the vault" is
-load-bearing and currently maintained by reading the source; no test enumerates
-the IDL to assert it. That should be closed before an external audit.
+**New this iteration:** [`invariant-register.md`](invariant-register.md), now
+**16** financial invariants with enforcement, adversarial test and evidence per
+invariant, plus
+[`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md).
+
+Two entries need your attention:
+
+* **I7** — "only `redeem` can move the vault" is load-bearing and currently
+  maintained by reading the source; no test enumerates the IDL to assert it.
+  Close before an external audit. **I7 is explicitly not a transfer
+  restriction**, and `t6` measures that independence by attacking the vault as
+  the NFT's legitimate owner.
+* **I16-C — `Disposition::Burn`.** The one identified, unfixed conflict with the
+  owner's unrestricted-transferability requirement. `redeem` stores a
+  claimant-chosen `Burn` on **every** position redeemed so far, and
+  `finalize_nft` is **permissionless**. If its Core effects are built as the
+  source comment describes, any stranger could burn a later buyer's asset on a
+  predecessor's instruction. Latent only because `finalize_nft` does nothing on
+  chain yet. **`REQUIRES_OWNER_DECISION`** — the correction changes production
+  behaviour, so it is proposed and not applied.
 
 **`RISK_ACCEPTED_PENDING_OWNER_APPROVAL`:** R13, O-9 — carried by engineering
 judgement only, which is not a decision.

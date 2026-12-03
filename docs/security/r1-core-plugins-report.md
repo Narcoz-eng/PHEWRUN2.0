@@ -393,6 +393,36 @@ when someone else agrees the tests prove what they claim.
 
 ---
 
+## 5a. Relation to the unrestricted-transferability requirement (I16)
+
+The owner requirement of 2026-12-02 makes **unrestricted NFT transferability in
+every lifecycle state** a product invariant. Three results in this report bear
+on it directly, and all three **support** it:
+
+| Result | Why it supports unrestricted transferability |
+|---|---|
+| `f9` / `r1_16`–`r1_19` — **no permanent delegate can be attached**, by owner or stranger, `Custom(9)` | Nobody — including this protocol — can seize, burn or permanently freeze a holder's asset. The structural protection against a hostile seizure is the same thing that guarantees transferability. |
+| `f2` / `r1_15` — the update-authority chain ends at the `config` PDA | An authority-managed restriction cannot be attached by any external party, because no external key can sign for the PDA. |
+| `f4` / `r1_5` — a **frozen** asset still redeems in full | A transfer restriction, even one the owner chose, cannot strand principal. Freezing and redeeming are independent. |
+
+**The one place it cuts the other way is not a plugin finding.** It is
+`Disposition::Burn`: `redeem` stores a claimant-chosen burn instruction and
+`finalize_nft` is permissionless. See **I16-C** in
+[`finding-register.md`](finding-register.md) and §3 of
+[`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md).
+
+Note the asymmetry that makes this safe today: the protocol **cannot** hold a
+`PermanentBurnDelegate` — `r1_18` measures the refusal — so a burn would need
+the current owner's signature anyway. The structural limit that blocks an
+attacker also blocks us.
+
+An owner may still attach `FreezeDelegate` to their **own** asset (`f3`, `f4`)
+and block their own transfers until they thaw it. That is their choice on their
+own property, not a protocol restriction, and the asset remains redeemable
+throughout.
+
+---
+
 ## 6. Reproducing
 
 ```bash

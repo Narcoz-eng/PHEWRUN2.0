@@ -920,3 +920,38 @@ mod plugin_encoding_tests {
         assert!(decode_collection_update_authority(&[5u8; 32]).is_err());
     }
 }
+
+/// SPL / Token-2022 `TransferChecked` (instruction tag **12**), built by hand
+/// so a test can attempt a withdrawal the program would never make.
+///
+/// Used only adversarially: it is how invariant **I7** is measured. The vault's
+/// authority is the position PDA, so a transfer signed by any wallet — even the
+/// NFT's legitimate owner — must be refused by the token program itself. That
+/// refusal is the proof that vault protection does not depend on restricting
+/// who may hold the NFT.
+///
+/// Layout: `tag(1) || amount(8, LE) || decimals(1)`;
+/// accounts `source(w), mint, destination(w), authority(signer)`.
+pub fn spl_transfer_checked_ix(
+    token_program: &Address,
+    source: &Address,
+    mint: &Address,
+    destination: &Address,
+    authority: &Address,
+    amount: u64,
+    decimals: u8,
+) -> Instruction {
+    let mut data = vec![12u8];
+    data.extend_from_slice(&amount.to_le_bytes());
+    data.push(decimals);
+    Instruction {
+        program_id: *token_program,
+        accounts: vec![
+            AccountMeta::new(*source, false),
+            AccountMeta::new_readonly(*mint, false),
+            AccountMeta::new(*destination, false),
+            AccountMeta::new_readonly(*authority, true),
+        ],
+        data,
+    }
+}

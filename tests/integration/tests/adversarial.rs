@@ -582,3 +582,66 @@ fn a20_one_asset_can_back_only_one_position() {
                "and the first vault is untouched by the second lock");
     println!("A20 control: a fresh asset got its own position at {position2}");
 }
+
+/// **Owner requirement, 2026-12-02: unrestricted NFT transferability.**
+/// Requirement 10 — repeated transfers never restore redemption rights.
+///
+/// `a19` proved one hop. This proves a chain, which is the laundering shape: a
+/// redeemed position passed through several wallets in the hope that some state
+/// resets. Each hop is a real `TransferV1` through the real mpl-core binary,
+/// and each is followed by a real redemption attempt.
+///
+/// Three things are asserted at every hop, not just at the end:
+///   * the transfer itself SUCCEEDS — transferability is the product invariant,
+///     and a redeemed position must stay sellable;
+///   * redemption is refused with `6005` `AlreadyRedeemed`, the reason that
+///     says "spent", never `6000` `NotAssetOwner`, which would be false
+///     because each holder genuinely is the owner;
+///   * the position's own terms do not drift.
+#[test]
+fn a21_repeated_transfers_never_restore_redemption_rights() {
+    let mut e = env(1_000_000);
+    let (asset, position, vault) = lock(&mut e, 180_000, 0);
+    let coll = e.collection.pubkey();
+    let dep = e.depositor.insecure_clone();
+
+    // Empty it once, legitimately.
+    let ix = redeem_ix(&position, &asset.pubkey(), &dep.pubkey(),
+                       &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
+    send(&mut e.svm, &[ix], &dep, &[]).expect("the owner redeems once");
+    assert_eq!(token_amount(&e.svm, &vault), 0, "vault emptied");
+
+    let mut holder = dep;
+    for hop in 1..=5 {
+        let next = funded(&mut e.svm, 10 * SOL);
+        let next_ata = create_ata(&mut e.svm, &e.authority, &next.pubkey(), &e.mint.pubkey());
+
+        transfer_asset(&mut e.svm, &holder, &asset.pubkey(), &coll, &holder, &next.pubkey())
+            .unwrap_or_else(|err| panic!(
+                "hop {hop}: a redeemed position must stay transferable, got {err}"
+            ));
+        assert_eq!(asset_owner(&e.svm, &asset.pubkey()), next.pubkey(),
+                   "hop {hop}: ownership moved");
+
+        let ix = redeem_ix(&position, &asset.pubkey(), &next.pubkey(),
+                           &e.mint.pubkey(), &vault, &next_ata, &e.token, 0);
+        let err = rejected_and_inert(
+            &format!("A21 hop {hop}"), &mut e, ix, &next, &vault, &next_ata, &position,
+        );
+        assert!(
+            err.contains("6005"),
+            "hop {hop}: expected AlreadyRedeemed 6005 - the position is spent. \
+             6000 NotAssetOwner would be false, this holder IS the owner. Got {err}"
+        );
+        assert_eq!(token_amount(&e.svm, &next_ata), 0, "hop {hop}: paid nothing");
+        assert_eq!(token_amount(&e.svm, &vault), 0, "hop {hop}: vault still empty");
+
+        let p = read_position(&e.svm, &position);
+        assert_eq!(p.stored_status, Position::REDEEMED, "hop {hop}: status drifted");
+        assert_eq!(p.amount_received, 180_000, "hop {hop}: par drifted");
+        assert_eq!(p.unlock_ts, 0, "hop {hop}: maturity drifted");
+
+        holder = next;
+    }
+    println!("A21 five hops, five 6005 refusals, zero paid, terms never drifted");
+}

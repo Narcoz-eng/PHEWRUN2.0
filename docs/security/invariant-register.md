@@ -1,17 +1,22 @@
 # Financial Invariant Register
 
-Fifteen invariants, each with a formal statement, the instruction and accounts
+Sixteen invariants, each with a formal statement, the instruction and accounts
 that carry it, the mechanism that enforces it, the adversarial test that tries
 to break it, the execution evidence, and the assumptions that remain
 unresolved.
 
-**This register was built by mapping the existing 84 LiteSVM tests, 47
-validator scenarios and 333 backend tests onto the invariants, and then asking
+**I16 — unrestricted NFT transferability in every lifecycle state — is a
+product invariant set by the owner on 2026-12-02**, and it carries the only
+identified, unfixed conflict in this register. Its full specification is
+[`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md).
+
+**This register was built by mapping the existing 85 LiteSVM tests, 53
+validator scenarios and 341 backend tests onto the invariants, and then asking
 which invariants had no test.** Two did. Both are now tested (I1, I11), and
 the gaps are recorded below rather than quietly filled, because *what was
 untested* is the more useful fact.
 
-Date: 2026-12-02 · HEAD `51b01b4` on `security/closure-phase`
+Date: 2026-12-03 · branch `security/closure-phase`
 Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 Evidence levels: **C** LiteSVM (real mpl-core binary, in-process SVM) ·
 **D/F** real `solana-test-validator` over JSON-RPC, genesis-preloaded program ·
@@ -131,12 +136,25 @@ written exactly once, in `create_token_lock`, and by no other instruction.
 **Formal.** The only instruction that can move tokens out of a position's vault
 is `redeem`, and it can only move them to the current asset owner's ATA.
 
+**What I7 must NOT be.** This invariant is about the *route* to the vault, never
+about who may hold the NFT. **Vault protection must not be obtained by
+restricting transfers**, and it is not: the vault is safe because its authority
+is the position PDA, which only this program can sign for and only `redeem`
+constructs. Unrestricted transferability is itself an invariant — **I16** — and
+the two are independent by construction.
+
+`t6_an_unauthorized_withdrawal_is_impossible_regardless_of_who_owns_the_nft`
+is built to make that independence measurable: the signer is the **legitimate
+current owner of a matured position**, so its refusal cannot be dismissed as
+"they were not entitled", and the same signer then redeems successfully in the
+same test. The refusal is about the route, not the person.
+
 | | |
 |---|---|
 | **Instruction / accounts** | the vault's authority is the position PDA. A PDA signature requires `seeds = [POSITION_SEED, asset, bump]`, which only this program can produce, and only `redeem` builds it. |
 | **Enforcement** | **Structural** (nobody else can sign for the vault) + **absent by construction** (no other handler constructs the seeds). The program's full instruction set is `initialize`, `set_lock_fee`, `set_creation_paused`, `set_max_positions`, `allow_mint`, `propose_authority`, `accept_authority`, `create_token_lock`, `redeem`, `finalize_nft` — ten, of which only `redeem` takes `vault` as writable. |
-| **Adversarial test** | `a2_another_positions_vault_cannot_be_drained`, `a5_wrong_vault_authority_rejected`, `t_redeem_account_list_contains_no_admin_gate`, `a13_redeem_takes_no_admin_account_so_there_is_nothing_to_pause` |
-| **Evidence** | **C and F, executed.** |
+| **Adversarial test** | `a2_another_positions_vault_cannot_be_drained`, `a5_wrong_vault_authority_rejected`, `t_redeem_account_list_contains_no_admin_gate`, `a13_redeem_takes_no_admin_account_so_there_is_nothing_to_pause`, and at level F **`t6`** — a direct `TransferChecked` out of the vault signed by the NFT's legitimate owner |
+| **Evidence** | **C executed; F executed for `a2`/`a5`/`a13`, `t6` written and not yet run.** |
 | **Unresolved** | **no test enumerates the IDL and asserts that exactly one instruction takes the vault as a writable account.** The claim is currently maintained by reading the source. A new instruction added later with vault access would not fail any existing test. This is the weakest evidence in the register for a strong claim, and it is worth closing. |
 
 ---
@@ -257,6 +275,30 @@ program will pay, or authorise a payout.
 
 ---
 
+## I16 — Unrestricted NFT transferability, in every lifecycle state
+
+**Formal.** For every position, in every state — **active and locked**,
+**matured and unredeemed**, and **already redeemed** — the Core asset is
+transferable by its current owner through an ordinary `TransferV1`, with no
+protocol approval, no allow-list and no lifecycle condition. A transfer changes
+`asset.owner` and **nothing else**.
+
+**This is a product invariant set by the owner**, not a derived property, and it
+must never be traded away to obtain vault security. Full specification:
+[`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md).
+
+| | |
+|---|---|
+| **Instruction / accounts** | **none.** A sale is a plain mpl-core `TransferV1`; this program does not appear in its account list. |
+| **Enforcement** | **Absent by construction, twice over.** (1) `create_token_lock` attaches exactly one plugin, `Plugin::Attributes` — no `FreezeDelegate`, no `PermanentFreezeDelegate`, no `PermanentTransferDelegate`. (2) `redeem` performs **no Core CPI at all**, so redemption cannot freeze, burn or alter the asset. The protocol never takes the power to restrict a transfer, so it cannot lose it by accident. |
+| **Adversarial test** | `l2` (sell while locked, 86,400 s, `unlock_ts` asserted unchanged), `a19` and `a21` (sell after redemption; `a21` is five hops), `r1_7`, `f7`, `v3_v4_v5`, and the dedicated level-F suite `t1`–`t6` |
+| **Evidence** | **C executed**, incl. `a21`: five real `TransferV1` hops on a redeemed position, five `6005` refusals, zero paid, terms never drifted. **F executed** for states 1-partial and 2 (`v3_v4_v5`, `f7` in run #18). **F for the dedicated suite: written, NOT executed.** |
+| **The refusal code is part of the invariant** | the buyer of a redeemed position must be refused `6005` `AlreadyRedeemed`, never `6000` `NotAssetOwner` — the buyer *is* the owner, and `6000` would be false. The program's ordering guarantees it: the `is_redeemed` check precedes the owner check. |
+| **CONFLICT, identified and NOT fixed** | **`Disposition::Burn`.** `redeem` stores a claimant-chosen disposition and `finalize_nft` — which is **permissionless** — would act on it. Its Core effects are unimplemented (O-15), which is the only reason the invariant currently holds. If built as designed, a redeemed NFT would be burned, making state 3 impossible; worse, **any stranger could land the burn on a later buyer's asset**, executing a predecessor's choice on property that buyer now owns. Every position redeemed so far stores `Burn` — `rpc_lifecycle.rs:199` asserts `disposition == Some(0)` today. The smallest correction and the Metaplex authority analysis are in §3 of the specification. **Needs owner approval; not applied.** |
+| **Unresolved** | the conflict above. Also: an **owner** may attach `FreezeDelegate` to their own asset and block their own transfers (`f3`, `f4`) — their choice, not a protocol restriction, and such an asset **is still redeemable**, measured on a real validator. And a third-party external plugin adapter (R1-c, untested) could impose a restriction this protocol cannot prevent. |
+
+---
+
 ## LP positions
 
 `ProductKind` declares `LpCpmm` and `LpClmm`, and **no instruction creates
@@ -279,10 +321,11 @@ a design problem, not a test gap, and it is out of scope here.
 | Invariants with **structural** enforcement | I1, I2, I7, I14 |
 | Invariants enforced by an explicit check | I2, I3, I4, I5, I9, I11, I13 |
 | Invariants enforced by **absence** of a capability | I6, I7, I10, I14, I15 |
-| Invariants with level-**F** execution evidence | I2, I3, I4, I5, I6, I8, I9, I10, I12, I13, I14 |
+| Invariants with level-**F** execution evidence | I2, I3, I4, I5, I6, I8, I9, I10, I12, I13, I14, I16 (partial) |
 | Invariants with level-**C** evidence only | **I1, I11** (both added 2026-12-02) |
-| Invariants with **no** adversarial test | **none, as of 2026-12-02** |
-| Invariants with a recorded unresolved assumption | I1, I4, I6, I7, I9, I10, I11, I13, I14, I15 |
+| Invariants with **no** adversarial test | **none** |
+| Invariants with a recorded unresolved assumption | I1, I4, I6, I7, I9, I10, I11, I13, I14, I15, **I16** |
+| Invariants with an **identified, unfixed conflict** | **I16** — `Disposition::Burn`, needs owner approval |
 
 **Two invariants had no test at all before this register was written**, and
 neither needed a crafted transaction to reach — I11's case is an ordinary
@@ -292,7 +335,17 @@ where it had been attacked before and thin where nobody had looked.
 **The weakest link is I7.** The claim "only `redeem` can move the vault" is
 strong, load-bearing, and currently maintained by reading the source. A test
 that enumerates the IDL and asserts exactly one instruction takes the vault as
-writable would close it, and should be written before an external audit.
+writable would close it, and should be written before an external audit. `t6`
+narrows the gap by attacking the vault as the NFT's legitimate owner, but it
+tests one route, not the absence of all others.
+
+**The one identified conflict is I16's.** `Disposition::Burn` is recorded on
+every redeemed position today and would, if implemented as the source comment
+describes, let any stranger burn a later buyer's asset. It is latent only
+because `finalize_nft` does nothing on chain yet. That makes it a decision to
+take now rather than a defect to fix later, and
+[`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md)
+§3 sets out the smallest correction.
 
 Nothing here supports a claim that Phew Run is secure, production-ready or
 audit-ready. F-10 remains a blocker, D1–D5 remain unsigned, and level E and
