@@ -1605,3 +1605,100 @@ pub fn collection_update_authority(svm: &LiteSVM, collection: &Address) -> Addre
     b.copy_from_slice(&a.data[1..33]);
     Address::from(b)
 }
+
+/// `Plugin::BurnDelegate {}` — variant **2**, an empty, *owner*-managed
+/// struct. This is the delegate a marketplace would normally be granted, as
+/// distinct from `PermanentBurnDelegate` (variant 8), which is
+/// authority-managed.
+pub fn plugin_burn_delegate() -> Vec<u8> {
+    vec![2u8]
+}
+
+/// `RemovePluginV1`, discriminator **4**.
+///
+/// Read from the pinned crate's own generated client, not from documentation:
+/// `mpl-core-0.12.1/src/generated/instructions/remove_plugin_v1.rs:106`
+/// gives `discriminator: 4` — **not** 3, which the instruction's position in
+/// the enum would suggest. The account list is byte-for-byte the shape
+/// `BurnV1` uses: asset(w), collection(w or Core placeholder), payer(w,signer),
+/// authority(readonly,signer or placeholder), system_program, log_wrapper.
+///
+/// `plugin_type` is a `PluginType` discriminant, whose ordering is the same as
+/// `Plugin`'s: `BurnDelegate` = 2, `PermanentBurnDelegate` = 8
+/// (`generated/types/plugin_type.rs`).
+///
+/// This exists to answer one question that decides whether Design B's
+/// guarantee is real: **can anyone detach the delegate after mint?**
+pub fn remove_plugin_ix(
+    asset: &Address,
+    collection: Option<&Address>,
+    payer: &Address,
+    authority: Option<&Address>,
+    plugin_type: u8,
+) -> Instruction {
+    plugin_admin_ix(4, asset, collection, payer, authority, plugin_type)
+}
+
+/// `RevokePluginAuthorityV1`, discriminator **10**
+/// (`revoke_plugin_authority_v1.rs:106`). Same account shape.
+pub fn revoke_plugin_authority_ix(
+    asset: &Address,
+    collection: Option<&Address>,
+    payer: &Address,
+    authority: Option<&Address>,
+    plugin_type: u8,
+) -> Instruction {
+    plugin_admin_ix(10, asset, collection, payer, authority, plugin_type)
+}
+
+fn plugin_admin_ix(
+    discriminator: u8,
+    asset: &Address,
+    collection: Option<&Address>,
+    payer: &Address,
+    authority: Option<&Address>,
+    plugin_type: u8,
+) -> Instruction {
+    let core = addr(CORE_ID);
+    Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            match collection {
+                Some(c) => AccountMeta::new(*c, false),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new(*payer, true),
+            match authority {
+                Some(a) => AccountMeta::new_readonly(*a, true),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data: vec![discriminator, plugin_type],
+    }
+}
+
+/// Lamports held by an account, or `None` if it does not exist.
+///
+/// Needed because a burned Core asset account is **not** closed, so "did the
+/// rent come back?" is a measurement, not an assumption.
+pub fn account_lamports(svm: &LiteSVM, a: &Address) -> Option<u64> {
+    svm.get_account(a).map(|acc| acc.lamports)
+}
+
+/// The full account picture after a destructive operation: existence, length,
+/// lamports, owner, and how many bytes are non-zero.
+pub fn account_shape(svm: &LiteSVM, a: &Address) -> String {
+    match svm.get_account(a) {
+        None => "ABSENT".to_string(),
+        Some(acc) => format!(
+            "len={} lamports={} owner={} nonzero={}",
+            acc.data.len(),
+            acc.lamports,
+            acc.owner,
+            acc.data.iter().filter(|b| **b != 0).count()
+        ),
+    }
+}

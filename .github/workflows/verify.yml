@@ -72,7 +72,16 @@ jobs:
           # finding-lifecycle tests.
           # 183, +4 for the burned-asset detection fix: a burn does not close the
           # Core account, so the CRITICAL branch was unreachable = 187.
-          [ "$p" -ge 187 ] || { echo "::error::expected >=187 unit tests, got $p"; exit 1; }
+          # +10 for the owner mandate's section 7 classification table, run end
+          # to end through runReconciliation rather than against the decoders:
+          # the 4 CRITICAL rows (1-byte zero, 16-byte zero, the 32-byte
+          # boundary, absent), the 2 UNDECODABLE rows that must NOT be
+          # reclassified, the 33-byte normal row, the index relationship row,
+          # and 2 rows recorded as detection FINDINGS rather than passes - a
+          # wrong account owner is invisible because ChainReader.account()
+          # discards the owner, and a transient RPC failure is labelled as a
+          # corrupt account = 197.
+          [ "$p" -ge 197 ] || { echo "::error::expected >=197 unit tests, got $p"; exit 1; }
         working-directory: backend
 
   # ── on-chain program: build + the SBF stack gate, incl. its negative test ──
@@ -168,6 +177,17 @@ jobs:
       # principle disagree, and the count was a bare total that could be met
       # while an entire suite was missing.
       #
+      # 108 tests across 11 binaries as of 2026-12-03. The eleventh is
+      # strandprobe.rs: 10 measurements for section 9 of the owner mandate,
+      # "can the protocol prevent EXTERNAL stranding?". The answer is no, and
+      # three of them are the evidence: s1 (the holder can burn an immature
+      # position's NFT today, with no delegate and no Design B), s2 (a
+      # marketplace granted only BurnDelegate can destroy the credential), s4
+      # (a TransferDelegate holder can take the asset and burn it as owner -
+      # i.e. an ordinary escrowless listing is a stranding path). s5 corrects a
+      # wrong assumption of mine: a "Permanent" BurnDelegate IS removable by
+      # the update authority.
+      #
       # 98 tests across 10 binaries as of 2026-12-03. The tenth is
       # burnprobe.rs: 7 Phase 1 measurements for the mandatory-atomic-burn
       # mandate, which change no production code and exist so mpl-core's burn
@@ -193,7 +213,7 @@ jobs:
       #   freeze.rs       5 — T-1/T-1b freeze-authority custody
       #   lifecycle.rs    5 — create -> transfer -> redeem -> cannot redeem twice
       #   smoke.rs        1 — harness loads the real programs
-      - name: integration tests (all nine binaries)
+      - name: integration tests (all eleven binaries)
         working-directory: tests/integration
         run: |
           set -o pipefail
@@ -250,7 +270,7 @@ jobs:
           # (Phase 1 measurement for the mandatory-atomic-burn mandate; it
           # changes no production code and exists so the burn rules are
           # measured against the real mpl-core binary rather than assumed) = 97.
-          [ "$n" -ge 98 ] || { echo "::error::expected >=98 passing tests, got $n"; fail=1; }
+          [ "$n" -ge 108 ] || { echo "::error::expected >=108 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()

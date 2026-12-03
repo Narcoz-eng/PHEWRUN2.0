@@ -86,6 +86,8 @@ proving the scenario, or the work moved to another milestone.
 | ID | Status | Finding | Blocking | Closure criteria |
 |---|---|---|---|---|
 | **O-1** | `REQUIRES_OWNER_DECISION` | No upgrade-authority policy in force. A compromised authority defeats every control in the system, including SI-3.4. | mainnet | 6 decisions in `upgrade-authority-policy.md` §9; multisig created; authority transferred **in the same session as the deploy**; monitoring live before the first deposit |
+| **EXT-1** | `REQUIRES_OWNER_DECISION` | **A `TransferDelegate` holder can take a position NFT and burn it as its owner, permanently stranding the principal.** `TransferDelegate` is what an ordinary escrowless marketplace listing requires. Measured `s4`: 400,000 base units stranded, vault untouched, position still ACTIVE, holder having signed nothing but a listing. | nothing technically — it is live today | Owner acceptance with disclosure, a UI warning before any delegation, and an integration prohibition. **No fix exists that is compatible with I16**, and I16 is the owner's own invariant. `AddBlocker` would close it and would also block escrowless listings. |
+| **EXT-2** | `REQUIRES_OWNER_DECISION` | A marketplace granted `BurnDelegate` (an **owner-managed** plugin, so a holder can grant it) destroys the credential and strands the principal. Measured `s2`. | live today | Documented integration prohibition on ever asking a holder to grant `BurnDelegate`; no on-chain enforcement is available |
 | **O-2a** | `OPEN` | Reconciliation has no runner, scheduler or `updated_slot` cursor. The comparison core exists; nothing calls it. | operational readiness | scheduled sweep running, paged `getProgramAccounts`, incremental cursor |
 | **O-2d** | `OPEN` | No escalation. `custodyAlert` is returned and logged; nothing pages. | operational readiness | injected divergence pages a human, tested |
 | **S1-3** | **`RESOLVED_PENDING_REVIEW`** | Finding state machine. **Implemented**: `drizzle/0007_reconciliation_findings.sql` + `findings.ts` / `findings-store.ts`. 5 states, transitions enforced in the DB (trigger) **and** the application; recurrence reopens with `reopen_count`; append-only; `finding_key`, `first_detected_at` and `is_financial` immutable; **a financial finding can never be suppressed** (CHECK + trigger + app). **25 pure + 28 real-Postgres tests, 0 failures.** | - | met at level A; needs level B confirmation and independent review |
@@ -108,6 +110,10 @@ proving the scenario, or the work moved to another milestone.
 
 | ID | Status | Finding | Closure criteria |
 |---|---|---|---|
+| **EXT-3** | `OPEN` | A holder can burn their own position NFT **before maturity**, stranding their principal irreversibly and silently. Measured `s1`, and `s7` proves maturity does not heal it. Self-inflicted, but the protocol gives no warning and offers no recovery. | Disclosure, and a UI confirmation that says the principal becomes permanently unreachable |
+| **EXT-4** | `RECORDED` | `PermanentBurnDelegate` **is removable** by the update authority (`RemovePluginV1`, discriminator 4), and after removal that authority can no longer burn. Measured `s5`. My earlier assertion that it could not be removed was wrong. Harm direction is benign — it gives burn power up, not away — but §8a item 9 must not imply the delegate is immutable once minted. | None; §8a item 9 corrected. Re-measure if mpl-core is ever unpinned |
+| **DET-1** | `OPEN` | A wrong program **owner** on an asset account is undetectable: `ChainReader.account()` returns bytes and discards the owner, so an asset-shaped 33 bytes at the expected address reconciles cleanly even if mpl-core does not own it. Reachability is low — the address comes from the program's own position account. Found by writing §7's table. **Not fixed silently:** the fix is a production interface change across every `ChainReader` implementation. | An `owner` field on the reader, with its own approval |
+| **DET-2** | `OPEN` | A transient RPC failure is classified `UNDECODABLE`/HIGH/QUARANTINE — identical to genuinely corrupt bytes. The per-account guard is right; the label is wrong. A flaky endpoint pages the operator with "this position is corrupt" for every position it touches, which is the fastest way to train people to ignore a HIGH finding. | A distinct transient classification with retry; current behaviour is asserted by test so the fix is deliberate |
 | **O-7** | `OPEN` | `chain_events` has 4 monthly partitions; nothing schedules more. Writes fail ~4 months out. | scheduler implemented and tested |
 | **O-8** | `REQUIRES_OWNER_DECISION` | Approach A vs B for fee-bearing mints. A is in force and fail-safe. | decision; if B, all 12 proof obligations in `token-2022-policy.md` §3.4 discharged **before** immutability |
 | **O-9** | **`RISK_ACCEPTED_PENDING_OWNER_APPROVAL`** | `mint_authority` unconstrained → supply inflatable after a lock. Dilutes value; cannot touch vault balance or recorded par. | owner sign-off that "redeemable" is a token-count, not a value, guarantee |
@@ -253,13 +259,21 @@ proving the scenario, or the work moved to another milestone.
 | | |
 |---|---|
 | Blockers | **3** - F-10 `REQUIRES_OWNER_DECISION`; R1 and R25 both **`MITIGATED`** |
-| High open | 11 |
-| Medium/Low open | 15 |
-| `REQUIRES_OWNER_DECISION` | **4** (F-10, O-1, O-8, plus R13/O-9 sign-offs) |
+| High open | **13** — +EXT-1, EXT-2 (external stranding, live today, no technical fix compatible with I16) |
+| Medium/Low open | **19** — +EXT-3, EXT-4, DET-1, DET-2 |
+| `REQUIRES_OWNER_DECISION` | **6** (F-10, O-1, O-8, R13/O-9 sign-offs, **EXT-1, EXT-2**) |
 | Closed this phase | 8 |
 | `RESOLVED_PENDING_REVIEW` | **12 (+S1-3)** — RES-1, RES-4, RES-5, RES-6 and SDF-02 |
 | Residual findings still open | **RES-2** (blocked on O-2g) and **RES-3** (scope reduced). Four of six resolved pending review |
 | Independently audited | **0** |
 
 **Phew Run is not secure, not production-ready and not audit-ready.** Three
-blockers, four owner decisions, and zero independent review.
+blockers, six owner decisions, and zero independent review.
+
+**Added 2026-12-03.** The six findings above came out of §9 and §7 of the
+owner mandate of that date, and two of them change the shape of the register:
+**EXT-1 and EXT-2 are stranding paths that are open on the current unmodified
+program**, reachable by a holder's own counterparty, and **Design B neither
+causes nor fixes them**. Evidence:
+[`external-stranding-analysis.md`](external-stranding-analysis.md), 10 probes,
+all executed at level C against the real pinned mpl-core binary.

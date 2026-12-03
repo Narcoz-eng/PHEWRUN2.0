@@ -1,7 +1,28 @@
 # Current Security Status
 
 **Phew Run is NOT secure, NOT production-ready and NOT audit-ready.**
-Three blockers, four unsigned owner decisions, zero independent review.
+Three blockers, **six** unsigned owner decisions, zero independent review.
+
+> **Added 2026-12-03 — the two results that matter most right now.**
+>
+> **1. External stranding is open today.** Three paths permanently strand a
+> holder's principal on the current unmodified program, with no
+> `PermanentBurnDelegate`, no Design B and no upgrade authority involved: the
+> holder burning their own NFT before maturity (`s1`), a marketplace granted
+> `BurnDelegate` (`s2`), and — the serious one — **a marketplace granted only
+> `TransferDelegate`, i.e. any ordinary escrowless listing, taking the asset
+> and burning it as owner (`s4`)**. The vault keeps the money, the position
+> still reads ACTIVE, and `redeem` fails with `BorshIoError`. New findings
+> **EXT-1/2/3**;
+> [`external-stranding-analysis.md`](external-stranding-analysis.md).
+>
+> **2. D2 is blocked behind F-10, not behind a decision.** Option C cannot be
+> verified on chain because nothing is deployed and the declared program ID has
+> no private key. A Squads vault created now would govern an address that must
+> change. [`d2-option-c-review.md`](d2-option-c-review.md).
+>
+> Design B remains **BLOCKED and unimplemented**. `programs/` was not touched
+> in this phase.
 
 Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`bd76d27`**
 `main` untouched · no PR · nothing deployed · no migration applied to Supabase

@@ -308,3 +308,84 @@ and unfixable, and no external audit (level **G**) has happened.
 | The Phase 6 adversarial matrix | **NOT EXECUTED.** Cannot be written against an implementation that does not exist. |
 | Rent reclamation | **no safe mechanism identified.** `p1` measured ~0.00216 SOL stranded per burn, lamports retained by the dead account. Reclaiming them would need an instruction that moves lamports out of an mpl-core-owned account, which we cannot sign for. **Treat it as a cost, not a bug.** |
 | Independent review | **none.** Every probe above was written by the same author as the conclusion it supports. |
+
+---
+
+## 11. Added 2026-12-03 — Threat A and Threat B kept apart, and the four-way
+## comparison
+
+The owner's §4 requires these two treated as separate threats, which is right,
+because they have different actors, different incentives and opposite
+signatures in the data.
+
+### Threat A — upgrade-authority compromise
+
+A malicious upgrade can change program logic, invoke the `config` PDA's
+`PermanentBurnDelegate`, introduce unauthorized burns, change redemption
+behaviour, and use the program-derived vault signer to move vault tokens
+subject to the actual account constraints.
+
+**This threat is not created by Design B.** The upgrade authority is already a
+critical trust boundary, because the program ID controls PDA derivation and a
+replacement binary inherits every `position` PDA and every vault ATA. `r1_16`–
+`r1_19` never protected against it and were never claimed to.
+
+**What Design B adds, precisely:** the ability to destroy the redemption
+credential of a position *without touching its vault*. One row of the
+capability matrix (§3), and one row of the comparison in
+[`external-stranding-analysis.md`](external-stranding-analysis.md) §2.
+
+### Threat B — unauthorized NFT destruction
+
+A malicious or defective instruction burns an un-redeemed position NFT.
+Measured consequence (`p8`, `s7`):
+
+- the user does not receive principal;
+- the vault balance is **unchanged**;
+- the position still reads **ACTIVE**;
+- the credential is permanently destroyed;
+- normal redemption cannot proceed (`BorshIoError`);
+- **financial reconciliation of vault against par still balances.**
+
+**Classification: permanent loss of redemption capability.** Not an NFT
+metadata problem, not an indexing problem, not a display problem. The user's
+money is gone from their point of view and present from the balance sheet's,
+and the balance sheet is the one that is wrong.
+
+The actor set for Threat B is **much wider than Threat A**, and that is the
+result of §9: the holder (`s1`), a marketplace holding `BurnDelegate` (`s2`),
+and a marketplace holding only `TransferDelegate` (`s4`) can all reach it
+today, with no delegate and no Design B.
+
+### The four-way comparison
+
+Levels: measured at **C** against the real mpl-core binary unless noted.
+"Design B + D2" assumes Squads 3-of-5 with an enforced 72-hour timelock, which
+**does not exist today** — see [`d2-option-c-review.md`](d2-option-c-review.md).
+
+| | Current | Design A (claimant signs the burn) | Design B (mint-time delegate) | Design B + D2 Option C |
+|---|---|---|---|---|
+| **Marketplace-freeze redemption risk** | **None.** `redeem` does no Core CPI, so a frozen NFT still redeems in full (`f4`: 200,000/200,000) | **Broken.** A marketplace freeze the owner cannot thaw permanently blocks redemption (`p5`) — defeats **SI-3.4** | **None.** The delegate burns a frozen asset (`p7`) | **None** |
+| **Unauthorized burn risk — holder & counterparties** | **Open** (`s1`, `s2`, `s4`) | **Open** — unchanged | **Open** — unchanged | **Open** — unchanged. Governance does not reach mpl-core. |
+| **Unauthorized burn risk — upgrade authority** | None (no delegate exists) | None | **New.** Any un-redeemed position NFT | **New, but behind 3-of-5 + 72h + published diff** |
+| **Principal theft risk** | **Already total** for the upgrade authority; none for anyone else | Same | Same — the delegate adds nothing here | **Reduced** for the only actor that had it |
+| **Principal stranding risk** | Holder-reachable | Holder-reachable | Holder-reachable **+ authority-reachable against third parties** | Same, with a 72-hour window and an audit trail |
+| **Detection capability** | `CHAIN_SELF_INCONSISTENT`, CRITICAL, 15-min objective — **and the branch was unreachable for a real burn until the fix** (§6) | Same | Same | Same, plus ProgramData monitoring (§6 of the policy, **not built**) |
+| **Recovery capability** | **None, by design.** A recovery path is an admin route to principal (**I10**) | **None** | **None** | **None.** Governance slows an attack; it recovers nothing. |
+| **Governance protection** | **None.** Option A by omission — the deploying wallet becomes the authority | None | None | 3-of-5, 72h, **if and only if** F-10 is resolved first and the timelock is verified against Squads' audited program |
+| **Mandate compliance (atomic burn on redeem)** | **Fails** — no burn at all | **Fails** — a marketplace freeze blocks the whole redemption | **Satisfied**, once implemented | **Satisfied** |
+| **Residual risk** | Redeemed NFTs persist as live collectibles; stranding open to holders and counterparties | Everything in Current, plus a third party can permanently block redemption | Everything in Current, plus upgrade-authority stranding of un-redeemed positions | Everything in Design B, with the one new power behind a threshold and a delay |
+
+**Design B is not universally safer and must not be described that way.** It
+closes the mandate's gap and avoids Design A's lockout; it opens
+upgrade-authority stranding; it leaves the holder-and-counterparty stranding
+surface exactly where it found it.
+
+### What the comparison does not settle
+
+The `TransferDelegate` result (`s4`) is the largest single exposure in this
+table, it is live today, and **no option in this comparison addresses it**. It
+needs its own owner decision, separate from D2, and the only options are
+acceptance plus disclosure, or breaking **I16**. The recommendation is
+acceptance, because I16 is the owner's own invariant and was declared
+deliberately.

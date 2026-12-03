@@ -464,8 +464,39 @@ delegate changes it. Most it does not; the ones it does are marked.
 | 6 | **Upgrade audit trail** | Every executed upgrade recorded with: proposal, diff, artifact SHA-256 before and after, CI run id, the exact tested commit, signer set, queue and execution timestamps. Published, not internal. | **Yes.** The record must also state, per upgrade, whether burn power was affected, so a future reader can tell which release first held it. |
 | 7 | **Program immutability trade-offs** | Not before an external audit (level **G**, which does not exist). §3 Option D. | **Yes, and it cuts both ways.** Immutability would permanently remove the upgrade-authority burn risk — and permanently freeze any `redeem` bug, leaving every position unredeemable and unfixable. **Do not use immutability as a substitute for D2.** |
 | 8 | **Upgrade authority custody** | Squads multisig; hardware wallets only; no key on any machine that touches production infrastructure; documented recovery for each signer. | **Yes.** Custody diligence must be completed **before** Design B activates, not alongside it. This is the item that gates the release. |
-| 9 | **`PermanentBurnDelegate` authority custody** | **It has no custodian, and that is the design.** The delegate's authority is `PluginAuthority::UpdateAuthority` → the collection → the `config` PDA. **No private key exists that can sign for it.** It is exercisable only by program code, only via `invoke_signed`, and only inside the validated redemption flow. Therefore: no backend service, no administrator, no API key and no individual operator can possess it — as the mandate requires. **The real custodian is the upgrade authority, because it controls the code.** | **This item exists because of it.** |
+| 9 | **`PermanentBurnDelegate` authority custody** | **Corrected 2026-12-03 at the owner's direction; the earlier wording — "it has no custodian" — was incomplete and misleading, and is withdrawn.** The accurate statement: **no independent private key holds the delegate. The program's code exercises the PDA authority, and control of the upgrade path therefore controls the effective burn capability.** Mechanically: the authority is `PluginAuthority::UpdateAuthority` → the collection → the `config` PDA; a PDA has no private key and cannot independently sign; the program must `invoke_signed` under its validated seeds inside the redemption flow. So no backend API key, admin EOA, multisig signer or cranker independently possesses a burn capability — which is what the mandate requires — **and** a malicious or compromised upgrade can introduce unauthorized burn behaviour, which is what the mandate warns against. Both are true at once; the first is not a defence against the second. Measured: `s3` (no human key can burn), `s10` (nothing can even be minted into the collection without the program), `s5` (the delegate is removable by that same update authority, so it is not immutable either). | **This item exists because of it.** |
 | 10 | **Preventing a single operator from exercising destructive power** | Four independent layers, three of which exist today: **(a)** no key can sign for the PDA (item 9); **(b)** `redeem` requires the asset owner's own signature and takes no admin account — measured by `a13`, `a17`, `t_redeem_account_list_contains_no_admin_gate`; **(c)** no permissionless or administrator burn path exists — `finalize_nft` holds no asset and no Core program, measured by `a24`, `a25`, `a26`; **(d)** changing any of that requires an upgrade, which requires 3 of 5 signers and 72 hours. | **Yes — (d) becomes load-bearing.** Layers (a)–(c) are properties of the shipped binary; only (d) stops the binary being replaced. |
+
+### Added 2026-12-03: what §9 of the mandate turned up, and why it changes
+### the shape of this decision
+
+The ten items above are about *our* destructive power. Measuring §9 of the
+mandate ("can the protocol prevent external stranding?") established that the
+larger exposure is not ours at all:
+
+| Measured | Who | Needs Design B? | Result |
+|---|---|---|---|
+| `s1` | the holder | no | burns an **immature** position's NFT; 250,000 stranded |
+| `s2` | a marketplace with `BurnDelegate` | no | burns it; 150,000 stranded |
+| `s4` | a marketplace with **`TransferDelegate`** | no | takes the asset, burns it as owner; 400,000 stranded |
+| `s7` | the holder | no | pre-maturity burn; maturity does not heal it |
+
+`s4` is the one to read twice. `TransferDelegate` is what an ordinary
+escrowless listing requires, and the holder who grants it has consented to a
+listing, not to the destruction of their claim.
+
+**None of this is caused by Design B, and none of it is fixed by Design B.**
+It is reachable today, on the current unmodified program, at evidence level C
+against the real mpl-core binary. Full analysis:
+[`external-stranding-analysis.md`](external-stranding-analysis.md).
+
+The consequence for D2 is not that the decision gets easier. It is that the
+stranding risk the delegate adds — upgrade-authority-initiated, affecting
+holders who did nothing — sits on top of a stranding surface that is already
+open to holders and their counterparties. Both need an owner decision, and
+they are **separate** decisions.
+
+---
 
 ### What signing this authorises, stated without ambiguity
 

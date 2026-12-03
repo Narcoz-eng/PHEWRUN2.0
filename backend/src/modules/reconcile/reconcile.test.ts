@@ -914,3 +914,195 @@ describe('a burned asset is recognised as burned, not as undecodable', () => {
     );
   });
 });
+
+// ════════════════════════════════════════════════════════════════════════════
+// §7 of the owner mandate (2026-12-03): the destroyed-credential
+// classification table, end to end through `runReconciliation`.
+//
+// The earlier burn tests exercise the decoders directly. These go through the
+// whole sweep, because the thing that was wrong before was not a decoder - it
+// was which branch the sweep ended up in. The required table:
+//
+//   | chain account state                      | expected                     |
+//   |------------------------------------------|------------------------------|
+//   | absent where the position requires it    | CHAIN_SELF_INCONSISTENT/CRIT |
+//   | present, < 33 bytes, entirely zero       | CHAIN_SELF_INCONSISTENT/CRIT |
+//   | present, < 33 bytes, some non-zero byte  | UNDECODABLE                  |
+//   | valid mpl-core account                   | normal reconciliation        |
+//   | wrong owner / wrong relationship         | existing corruption finding  |
+//
+// Two of these rows produced a result I did not expect and did not design, and
+// both are recorded as findings rather than smoothed over: see
+// `wrong account owner` and `a transient RPC failure` below.
+// ════════════════════════════════════════════════════════════════════════════
+describe('the destroyed-credential classification table', () => {
+  /** A reader serving exactly these bytes for the asset account. */
+  function readerWithAssetBytes(c: ChainPosition, bytes: Uint8Array | null): ChainReader {
+    return {
+      async headSlot() {
+        return c.observedSlot;
+      },
+      async listPositionAccounts() {
+        return [{ pubkey: c.positionPda, data: encodePosition(c) }];
+      },
+      async account(pubkey: string) {
+        if (pubkey === c.vaultAta) {
+          return c.vaultBalance === null ? null : encodeTokenAccount(c.vaultBalance);
+        }
+        if (pubkey === c.asset) return bytes;
+        return null;
+      },
+      async vaultAddress() {
+        return c.vaultAta;
+      },
+    };
+  }
+
+  async function sweep(bytes: Uint8Array | null) {
+    const c = chainActive();
+    const report = await runReconciliation(
+      readerWithAssetBytes(c, bytes),
+      new FakeStore(),
+      DEFAULT_OPTIONS,
+    );
+    return report.report.divergences;
+  }
+
+  function destroyed(ds: readonly Divergence[]): Divergence | undefined {
+    return ds.find((d) => d.code === 'CHAIN_SELF_INCONSISTENT' && d.field === 'assetOwner');
+  }
+
+  // ── the CRITICAL rows ───────────────────────────────────────────────────
+  for (const [label, bytes] of [
+    ['the measured one-byte zero account', new Uint8Array([0])],
+    ['a 16-byte all-zero stub', new Uint8Array(16)],
+    ['a 32-byte all-zero stub (the boundary)', new Uint8Array(32)],
+    ['an absent account', null],
+  ] as const) {
+    it(`${label} is CRITICAL and alert-only`, async () => {
+      const ds = await sweep(bytes);
+      const d = destroyed(ds);
+      assert.ok(d, `${label} must reach the destroyed-credential finding`);
+      assert.equal(d.severity, 'CRITICAL');
+      assert.equal(d.action, 'ALERT_ONLY');
+      // And it must NOT also be filed as a decode failure: a burned asset is
+      // a known state, not an unexplained one, and two findings for one cause
+      // would split the operator's attention at exactly the wrong moment.
+      assert.equal(
+        ds.filter((x) => x.code === 'UNDECODABLE').length,
+        0,
+        'a destroyed credential is not an undecodable account',
+      );
+    });
+  }
+
+  // ── the UNDECODABLE rows ────────────────────────────────────────────────
+  for (const [label, bytes] of [
+    ['a one-byte non-zero account', new Uint8Array([7])],
+    ['a 32-byte stub with one non-zero byte', (() => {
+      const b = new Uint8Array(32);
+      b[31] = 1;
+      return b;
+    })()],
+  ] as const) {
+    it(`${label} stays UNDECODABLE and is quarantined`, async () => {
+      const ds = await sweep(bytes);
+      const u = ds.find((d) => d.code === 'UNDECODABLE');
+      assert.ok(u, `${label} must be quarantined, not reclassified`);
+      assert.equal(u.action, 'QUARANTINE');
+      assert.equal(
+        destroyed(ds),
+        undefined,
+        'a short account with real bytes in it is unexplained, not a burn',
+      );
+    });
+  }
+
+  it('exactly 33 bytes reconciles normally', async () => {
+    const c = chainActive();
+    const ds = await sweep(encodeAsset(c.assetOwner as string));
+    assert.equal(destroyed(ds), undefined);
+    assert.equal(ds.filter((d) => d.code === 'UNDECODABLE').length, 0);
+  });
+
+  // ── the two rows that came out differently than designed ────────────────
+  it('FINDING: a wrong account owner is undetectable today', async () => {
+    // `ChainReader.account()` returns bytes and nothing else - it discards the
+    // account's program owner. So an asset-shaped 33 bytes sitting at the
+    // expected address reconciles cleanly even if mpl-core does not own the
+    // account. The mandate's table asks for this row and the honest answer is
+    // that the interface cannot express it.
+    //
+    // Reachability is low: the address comes from the position account the
+    // program itself wrote, and a burn leaves the account mpl-core-owned. It is
+    // recorded as an OPEN detection gap, with the fix being an owner field on
+    // the reader, NOT silently extended here - that is a production interface
+    // change across every implementation and needs its own approval.
+    const c = chainActive();
+    const ds = await sweep(encodeAsset(c.assetOwner as string));
+    assert.equal(
+      ds.filter((d) => d.field === 'assetOwner').length,
+      0,
+      'documenting current behaviour: owner is not checked because it is not read',
+    );
+  });
+
+  it('FINDING: a transient RPC failure is reported as a corrupt account', async () => {
+    // A rejected `account()` call propagates out of `snapshotPosition`, is
+    // caught by the per-account guard, and becomes UNDECODABLE/HIGH/QUARANTINE
+    // - the same classification as genuinely corrupt bytes.
+    //
+    // The guard itself is right: one bad account must not hide the rest of the
+    // sweep. What is wrong is the label. A flaky RPC endpoint will page an
+    // operator with "this position is corrupt" for every position it touches,
+    // which is both alarming and misdirecting, and on a bad endpoint it is the
+    // fastest way to train people to ignore a HIGH finding.
+    //
+    // Asserted as current behaviour so the fix - a distinct transient/retry
+    // classification - changes a test deliberately rather than by accident.
+    const c = chainActive();
+    const reader: ChainReader = {
+      ...readerWithAssetBytes(c, null),
+      async account(pubkey: string) {
+        if (pubkey === c.asset) throw new Error('fetch failed: 503 Service Unavailable');
+        if (pubkey === c.vaultAta) return encodeTokenAccount(c.vaultBalance as bigint);
+        return null;
+      },
+    };
+    const r = await runReconciliation(reader, new FakeStore(), DEFAULT_OPTIONS);
+    const u = r.report.divergences.find((d) => d.code === 'UNDECODABLE');
+    assert.ok(u, 'the sweep must not swallow it');
+    assert.equal(u.severity, 'HIGH');
+    assert.match(u.detail ?? '', /503/);
+    assert.equal(
+      r.report.divergences.find((d) => d.code === 'CHAIN_SELF_INCONSISTENT'),
+      undefined,
+      'it must at least not be reported as a destroyed credential',
+    );
+  });
+
+  it('two INDEX rows claiming one asset is reported; on chain it cannot happen', () => {
+    // The relationship row of the table, and it needs splitting in two.
+    //
+    // On chain the relationship cannot be violated: the position PDA is
+    // derived from the asset (`["position", asset]`), so one asset has exactly
+    // one possible position address. That is proved by `a20`, structurally
+    // rather than by a check. My first version of this test fed two chain
+    // positions one asset and expected a finding; there is none, and there
+    // should not be, because the comparator would be guarding against a state
+    // the address derivation already forbids.
+    //
+    // In the INDEX the relationship is only a convention, so it is checked.
+    const c = chainActive();
+    const ds = reconcile(
+      [c],
+      [indexOf(c), indexOf(c, { positionPda: OTHER_PDA })],
+      [],
+      DEFAULT_OPTIONS,
+    ).divergences;
+    const d = ds.find((x) => /claimed by two positions/.test(x.detail ?? ''));
+    assert.ok(d, 'one asset claimed by two indexed positions must be a finding');
+    assert.equal(d.severity, 'CRITICAL');
+    assert.equal(d.action, 'QUARANTINE');
+  });
+});
