@@ -41,6 +41,17 @@ proving the scenario, or the work moved to another milestone.
 > blocks Design B. The direction states: *"The immediate objective is to
 > resolve F-10 and establish the final identity of Phew Run before introducing
 > governance or modifying the program."*
+>
+> **OWNER DECISION, 2026-12-03: Option 2 APPROVED** — a fresh program keypair,
+> generated and retained by the owner. The existing build key
+> `2aczuNTKm5sT…` is **rejected** as the final protocol identity; vanity
+> grinding is not required. The developer must not generate the keypair and
+> will receive the **public address only**.
+>
+> **Still open, and blocked on one input: the owner's new public address.**
+> Until it arrives, `programs/` stays untouched, `declare_id!` is unchanged,
+> no PDA derivation is changed and no Squads governance is created. The
+> migration plan is `program-identity.md` §5, re-ordered by the decision's §3.
 
 | | |
 |---|---|
@@ -53,7 +64,8 @@ proving the scenario, or the work moved to another milestone.
 | **New consequence** | **An already-created collection is permanently orphaned by an identity change.** The collection is an `UncheckedAccount` with no address constraint and is not pinned in `GlobalConfig`; what makes it the protocol's is that its mpl-core update authority is the `config` PDA (`s10`: 4 mint attempts, admin and stranger, all `Custom(26)`). `config` is `["config"] + program_id`, so it moves — and **nobody** can sign for the old one, the old program least of all. Costs nothing today (no collection exists outside test runs); unrecoverable the moment one is created on a real cluster. [`f10-impact-inventory.md`](f10-impact-inventory.md) §A.5. |
 | **Exploit scenario** | Not an exploit — a deployment impossibility. Deploying today's artifact under the available key would load, report executable, then fail **every instruction** with Anchor `DeclaredProgramIdMismatch` (4100), verified in `anchor-syn-0.31.3/src/codegen/program/entry.rs:51`. |
 | **Blocking** | all deployment; level E evidence; the external audit (an audit of this artifact reviews bytes guaranteed to be replaced) |
-| **Remediation** | owner picks one of three options, then: change `declare_id!` + `Anchor.toml` + 4 harness constants + 3 CI sites → rebuild → re-baseline artifact with written justification → re-run all 344 tests → regenerate IDL → add `security_txt` |
+| **Enforcement added 2026-12-03** | **The identity gate now exists and is executed.** `scripts/check-program-identity.py` asserts that `declare_id!`, `Anchor.toml`, both `LOCK_ID` constants, the CI workflow and the **32 raw bytes embedded in the artifact** all name the identity approved in `docs/security/program-identity.json`, and that no retired identity survives anywhere. **It currently FAILS on exactly one check — `status=PROVISIONAL`, i.e. F-10 itself.** Proven able to pass: 18 regression cases, 1 positive and 17 deliberate mismatches, **18 passed / 0 failed**. Runs in the `program` job before anything approves or deploys bytes. Evidence: [`program-identity-gate.md`](program-identity-gate.md). |
+| **Remediation** | owner picks one of three options — **Option 2 chosen** — then: change `declare_id!` + `Anchor.toml` + 4 harness constants + 3 CI sites → rebuild → re-baseline artifact with written justification → re-run all 344 tests → regenerate IDL → add `security_txt` |
 | **Evidence** | `program-identity.md` (§1.2a measured, §1.2b the collection), `program-identity-decision.md`, **`f10-impact-inventory.md`** (complete account inventory and the existing-state assessment), `scripts/measure-program-id.py` |
 | **Existing state at risk** | **None.** No deployment on any cluster, no `ProgramData`, no on-chain position, no collection, **no user funds.** Verified by configuration and repository search — `f10-impact-inventory.md` §B.2. The whole migration cost today is a rebuild, a re-baseline and a re-run. |
 | **Owner** | **project owner** |

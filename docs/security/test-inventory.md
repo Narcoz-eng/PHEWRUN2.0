@@ -30,7 +30,8 @@ superseded figure can be mistaken for a retracted one:
 | **436** | measured 2026-12-03, earlier | ⚠️ **superseded.** Before a22–a26 (owner decisions 2 and 1) |
 | **441** | measured 2026-12-03 | ⚠️ **superseded.** Before the burn probes and the burn-detection fix |
 | **453** | measured 2026-12-03 | ⚠️ **superseded.** Before the external-stranding probes and the §7 classification table |
-| **473** | test-runner tests, measured 2026-12-03 | ✅ **canonical** |
+| **473** | measured 2026-12-03 | ⚠️ **superseded.** Before the program identity gate's regression suite |
+| **491** | test-runner tests, measured 2026-12-03 | ✅ **canonical** |
 
 A superseded figure was true of a smaller codebase; a retracted figure was
 never true. Both are listed because a reader who finds **396** in an older
@@ -60,10 +61,17 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 | **subtotal, node:test** | | **355** | **355** | **0** | **0** | **0** |
 | LiteSVM integration, **11** binaries (1.2) | `cargo test` | **108** | 108 | 0 | 0 | 0 |
 | validator harness unit (`cargo test --lib`) | `cargo test` | **10** | 10 | 0 | 0 | 0 |
-| **TOTAL LOCAL** | | **473** | **473** | **0** | **0** | **0** |
+| **program identity gate regression suite** | `python3` | **18** | 18 | 0 | 0 | 0 |
+| **TOTAL LOCAL** | | **491** | **491** | **0** | **0** | **0** |
 
 Arithmetic, shown: `197 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 355`; then
-`355 + 108 + 10 = 473`.
+`355 + 108 + 10 + 18 = 491`.
+
+The identity-gate suite is counted here because it **executes** and asserts
+behaviour, like any other suite: 1 positive case proving a consistent FINAL
+configuration passes, and 17 deliberate mismatches each proving the gate
+rejects them. It is not a lint. `scripts/test-program-identity-gate.py`,
+evidence [`program-identity-gate.md`](program-identity-gate.md) §6.
 
 The two suites that changed on 2026-12-03, both for the owner mandate of that
 date:
@@ -187,12 +195,12 @@ accounting step now requires the binary **by name** and a total of >= 63.
 
 | | |
 |---|---|
-| Local tests, executed | **473** |
+| Local tests, executed | **491** |
 | + CI-only tests executed in run #18 | 47 |
 | + CI-only tests **written, never executed** | **6** |
 | **Distinct tests across both environments** | **489** |
 
-`473 + 47 + 6 = 526`. **520 of 526 have executed at least once**, 0 failures,
+`491 + 47 + 6 = 544`. **538 of 544 have executed at least once**, 0 failures,
 0 skipped, 0 ignored, 0 filtered. **6 have executed nowhere.**
 
 ### 2.1 Written, compiled, executed, passed - kept apart
@@ -459,10 +467,10 @@ cd ../validator && cargo test --lib                   # 10
 
 | Category | Count | Level |
 |---|---:|---|
-| **Test-runner tests executed locally** | **473** | A |
+| **Test-runner tests executed locally** | **491** | A |
 | Test-runner tests executable in CI only, executed in run #18 | 47 | B, D, F |
 | Test-runner tests written but **never executed anywhere** | **6** | `rpc_transferability.rs`, invariant I16 |
-| **Distinct tests** | **526** | |
+| **Distinct tests** | **544** | |
 | of those, executed in CI | 472 | 11 are level A only; 6 have executed nowhere |
 | SQL assertion lines | 22 | A, B |
 | Migration-embedded verification blocks (0009 only, enumerated) | 3 | A, B |
@@ -470,7 +478,7 @@ cd ../validator && cargo test --lib                   # 10
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**473 is the official local total**, measured 2026-12-03.
+**491 is the official local total**, measured 2026-12-03.
 Superseded figures, kept so the trail is auditable: **434** retracted (not
 reconstructable), **418** superseded (folded 22 SQL assertions into the test
 total), **396** superseded (correct at the time, before RES-4 and R1-a),
@@ -481,7 +489,7 @@ superseded (before `a21`), **436** superseded (before a22-a26), **441**
 superseded (before the burn probes), **453** superseded (before the
 external-stranding probes and the §7 classification table).
 
-**520 of 526 distinct tests have executed, with 0 failures.** The 13 R1-a
+**538 of 544 distinct tests have executed, with 0 failures.** The 13 R1-a
 tests that had executed nowhere ran in run #18: 13 passed, 0 failed, 0 ignored,
 0 filtered, 82.41 s. **Six have executed nowhere** - `rpc_transferability.rs`,
 invariant I16 - and are reported as written, not as evidence.

@@ -108,6 +108,32 @@ jobs:
       - name: build (release/SBF — the exact deployable configuration)
         run: cargo build-sbf
 
+      # ── program identity gate (F-10) ──────────────────────────────────
+      # Asserts that declare_id!, Anchor.toml, every LOCK_ID constant, this
+      # workflow, and the 32 raw bytes actually embedded in the compiled
+      # artifact all name the SAME program ID - and that it is the one
+      # approved in docs/security/program-identity.json.
+      #
+      # It decodes base58 to bytes and searches the ELF for that sequence. A
+      # string search would find nothing: the compiler emits the id as raw
+      # bytes, never as text (measured - 0 occurrences as ASCII).
+      #
+      # THIS GATE IS EXPECTED TO FAIL until F-10 is resolved, because the
+      # manifest status is PROVISIONAL. That is the finding, not a broken
+      # gate - the regression suite below proves it passes on a consistent
+      # FINAL configuration. Owner decision 2026-12-03, section 4.
+      - name: program identity gate (positive)
+        run: python3 scripts/check-program-identity.py
+
+      # A gate that has never failed is indistinguishable from one that
+      # cannot fail. 18 cases: one consistent FINAL configuration that must
+      # PASS, and 17 deliberate mismatches - one per configuration source, a
+      # retired identity reappearing, an off-curve id, an artifact built from
+      # a different declare_id! - each of which must FAIL. Every case runs in
+      # a temp directory, so the working tree is never modified.
+      - name: program identity gate (regression suite — must pass)
+        run: python3 scripts/test-program-identity-gate.py
+
       # The toolchain prints "Error: ... Stack offset ..." and still exits 0.
       # This converts that into a build failure when the symbol is reachable.
       - name: SBF stack gate (positive)
@@ -682,7 +708,10 @@ jobs:
                    scripts/check-sbf.sh \
                    scripts/check-crypto-backend.sh \
                    scripts/check-workflow.py \
-                   docs/security/artifact-baseline.json; do
+                   scripts/check-program-identity.py \
+                   scripts/test-program-identity-gate.py \
+                   docs/security/artifact-baseline.json \
+                   docs/security/program-identity.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
               echo "::error title=security tooling not tracked in git::$f is not in the git index. It may be excluded by a .gitignore rule - check with: git check-ignore -v $f"
               fail=1
