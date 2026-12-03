@@ -18,8 +18,23 @@ declare_id!("PhewLock11111111111111111111111111111111111");
 
 That string is a hand-written vanity literal. It decodes to a syntactically
 valid 32-byte address, which is why every tool accepts it — and **no private
-key for it exists or can be produced.** A base58 string typed by a human is
-not derived from a keypair; there is no secret that signs for it.
+key for it is obtainable.** A base58 string typed by a human is not derived
+from a keypair; nobody holds the secret that signs for it.
+
+> **Correction, 2026-12-03.** This paragraph previously said no private key
+> "exists or can be produced". The first half was wrong, and the distinction
+> is worth stating exactly because it is a different *class* of guarantee.
+>
+> Measured (`scripts/measure-program-id.py`, reproduced in §1.2a): the declared ID
+> **is a valid ed25519 curve point**, so a corresponding scalar does exist
+> mathematically. It is unobtainable — recovering it means solving the
+> ed25519 discrete logarithm — and it is equally unobtainable to an attacker,
+> which is why the conclusion below does not change.
+>
+> What it rules out: this address is **not** off-curve, so it is not a PDA and
+> can never be one. Had it been off-curve, "no key can ever exist" would have
+> been provable. It is not, so the honest statement is **unobtainable, not
+> non-existent.**
 
 The only program keypair in the tree is at
 `target/deploy/phew_lock-keypair.json`, generated automatically by
@@ -69,6 +84,85 @@ entirely non-functional.
 
 **Therefore F-10 is not a configuration problem. It is a source change that
 forces a rebuild**, and everything downstream of the bytes moves with it.
+
+### 1.2a Measured in the artifact, not inferred
+
+Everything above §1.2 is read from `anchor-syn`'s source — correct, but still
+an argument about what the compiler *would* emit. The claim is now measured
+directly against the bytes that exist.
+
+`scripts/measure-program-id.py` base58-decodes both candidate addresses and searches
+the built artifact for each 32-byte sequence:
+
+```
+artifact          : target/deploy/phew_lock.so
+  size            : 447872
+  sha256          : 54084ac6dc440b53aeadd39a95b9ec78b2b175911fff2e3afe824fb367e9ecc3
+
+declared ID       : PhewLock11111111111111111111111111111111111
+  32 bytes hex    : 05d0beda6515474b4c4394088edc73673467931042363e7e6d218f6800000000
+  occurrences     : 1          at offset 394712 (0x605d8)
+
+build keypair pub : 2aczuNTKm5sToz7wRLVLTGuFV8PzheH66aUheTvYc9Lb
+  32 bytes hex    : 17788e9bb1e264845a0442b1f55a921aab3ebcd3b570ddb128ae1cd7617bb918
+  occurrences     : 0
+
+base58 ASCII text present in the .so? declared: 0   keypair: 0
+```
+
+Four facts follow, and they close the root-cause question:
+
+1. **The artifact's identity is `PhewLock1111…`, compiled in as raw bytes.**
+   Not a string, not a relocation, not configuration — 32 bytes of data at a
+   fixed offset. This is `ID`, the constant Anchor's `try_entry` compares
+   `program_id` against.
+2. **The only deployable key's address appears nowhere in the artifact.** So
+   deploying these exact bytes at `2aczuNTKm5sT…` gives `*program_id != ID`
+   on the first instruction and every one after it: error **4100**, as §1.2
+   predicts. The prediction is now confirmed against the binary.
+3. **Exactly one occurrence.** A 32-byte patch at `0x605d8` would, in
+   principle, retarget the artifact. **That must not be done.** Patching a
+   hashed binary outside the build produces an artifact no `cargo build-sbf`
+   reproduces, which destroys the one property the artifact gate exists to
+   provide. The identity changes in `lib.rs:39` and nowhere else.
+4. **The base58 text is absent**, so no log line, error message or IDL string
+   inside the program leaks the old identity after a rebuild. Nothing to clean
+   up beyond the source sites in §4.
+
+### 1.2b The collection's update authority — a second, subtler orphaning
+
+§1.3 and the decision brief's §2.5 both record that positions and vaults move.
+There is a third thing that moves, and it is not a PDA the program creates.
+
+`create_token_lock` takes the collection as an `UncheckedAccount`
+(`lib.rs:468-470`) with **no address constraint**, and `GlobalConfig` has **no
+`collection` field** — the collection is not pinned in configuration. What
+makes a collection the *protocol's* collection is one thing only: its mpl-core
+update authority is the `config` PDA, which is why `CreateV2` succeeds for
+`create_token_lock` and for nobody else. That is the property probe `s10`
+measured — four mint attempts into the production collection, by the admin and
+by a stranger, all `Custom(26)`.
+
+The `config` PDA is `["config"] + program_id`. So on a program-ID change:
+
+| | |
+|---|---|
+| The new program derives | a **different** `config` PDA |
+| An already-created collection's update authority still points at | the **old** `config` PDA |
+| Who can sign for the old `config` PDA | **nobody** — only the old program could, and the old program cannot be deployed at its declared address, which is F-10 itself |
+| Result | the collection is **permanently orphaned**: no new position can ever be minted into it, and its authority can never be changed |
+
+This is worse than the position/vault case, because a position has a holder who
+at least still owns an asset. An orphaned collection cannot be repaired,
+re-authorised or migrated by anyone, including the owner.
+
+**It costs nothing today.** No collection exists outside test harnesses, where
+one is created per run. It becomes unrecoverable the moment a collection is
+created on a real cluster under an identity that later changes — which is the
+sharpest available statement of why F-10 is sequenced first:
+
+> Create the collection before the identity is final, and the collection dies
+> with the identity.
 
 ### 1.3 Blast radius
 

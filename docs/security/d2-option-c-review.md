@@ -13,6 +13,38 @@ the owner's, not mine.
 
 ---
 
+## 0a. Status update — 2026-12-03, second owner direction
+
+The architecture of Option C is **conditionally accepted**: Squads multisig,
+**3-of-5**, a **72-hour** upgrade timelock, no single signer able to authorise
+an upgrade, no backend or deployment-automation bypass, and **no hidden
+emergency bypass**.
+
+Configuration is **deferred**, by instruction:
+
+> *"D2 cannot be configured or declared complete until F-10 is resolved and the
+> final program identity is established. Do not create a Squads vault for a
+> provisional or changing program identity."*
+
+This confirms, as an instruction, what §2 below had already concluded from the
+facts. Both statements are worth keeping distinct:
+
+| | |
+|---|---|
+| What §2 found | D2 **cannot** be verified — there is no deployed program, so no upgrade authority exists to configure and nothing on chain to check |
+| What the direction adds | D2 **must not** be configured early even if someone found a way to, because a vault created now would govern an address that is going to change |
+
+So the status is unchanged in substance — **BLOCKED behind F-10** — and the
+reason is now twofold: it is impossible, *and* attempting it would create
+governance that has to be torn down. The eight-step plan in §2 stands as
+written; its step 1 is F-10, and that is the only step that can begin.
+
+**Nothing has been created.** No vault, no signer set, no timelock, no
+proposal. No signer identity or address has been invented, as §3 of the
+original mandate requires.
+
+---
+
 ## 0. The two sentences that matter before the table
 
 **On item 9.** The earlier wording, "it has no custodian, and that is the

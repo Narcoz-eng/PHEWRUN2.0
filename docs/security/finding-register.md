@@ -4,7 +4,7 @@
 disagrees about a finding's status, this file is current and the other is
 superseded.
 
-Date: 2026-12-01 · Branch `security/closure-phase` · HEAD `c8a670f`
+Date: 2026-12-03 · Branch `security/closure-phase` · HEAD `1a12db0`
 Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 
 ## Status vocabulary
@@ -35,18 +35,27 @@ proving the scenario, or the work moved to another milestone.
 
 ## 1. Blockers
 
-### F-10 — declared program ID has no private key
+### F-10 — declared program ID has no obtainable private key
+
+> **CRITICAL PATH as of 2026-12-03, by owner direction.** It blocks D2, which
+> blocks Design B. The direction states: *"The immediate objective is to
+> resolve F-10 and establish the final identity of Phew Run before introducing
+> governance or modifying the program."*
 
 | | |
 |---|---|
 | **Severity** | 🔴 BLOCKER |
 | **Status** | `REQUIRES_OWNER_DECISION` |
 | **Component** | `programs/phew-lock/src/lib.rs:39`, `Anchor.toml`, both test harnesses, CI |
-| **Description** | `declare_id!("PhewLock1111…")` is a hand-written vanity literal with no corresponding keypair. The only keypair present derives `2aczuNTKm5sT…`. The program cannot be deployed at its declared address. |
+| **Description** | `declare_id!("PhewLock1111…")` is a hand-written vanity literal with no obtainable keypair. The only keypair present derives `2aczuNTKm5sT…`. The program cannot be deployed at its declared address. |
+| **Measured 2026-12-03** | `scripts/measure-program-id.py`: the declared ID is compiled into the artifact as **32 raw bytes, 1 occurrence, at offset `0x605d8`**; the deployable key's bytes appear **0 times**; neither base58 string appears as text. So the 4100 prediction is now confirmed against the binary, not only against `anchor-syn`'s source. **Do not patch those 32 bytes** — a hand-edited artifact is not reproducible by `cargo build-sbf`, which destroys the only property the artifact gate provides. |
+| **Correction** | The register and `program-identity.md` previously said no private key "exists". Measured: the declared ID **is a valid ed25519 curve point**, so a scalar exists mathematically and is merely unobtainable (ed25519 discrete log) — equally so for an attacker, which is why no conclusion changes. It is **not** off-curve, so it is not and can never be a PDA. Precise statement: **unobtainable, not non-existent.** |
+| **New consequence** | **An already-created collection is permanently orphaned by an identity change.** The collection is an `UncheckedAccount` with no address constraint and is not pinned in `GlobalConfig`; what makes it the protocol's is that its mpl-core update authority is the `config` PDA (`s10`: 4 mint attempts, admin and stranger, all `Custom(26)`). `config` is `["config"] + program_id`, so it moves — and **nobody** can sign for the old one, the old program least of all. Costs nothing today (no collection exists outside test runs); unrecoverable the moment one is created on a real cluster. [`f10-impact-inventory.md`](f10-impact-inventory.md) §A.5. |
 | **Exploit scenario** | Not an exploit — a deployment impossibility. Deploying today's artifact under the available key would load, report executable, then fail **every instruction** with Anchor `DeclaredProgramIdMismatch` (4100), verified in `anchor-syn-0.31.3/src/codegen/program/entry.rs:51`. |
 | **Blocking** | all deployment; level E evidence; the external audit (an audit of this artifact reviews bytes guaranteed to be replaced) |
 | **Remediation** | owner picks one of three options, then: change `declare_id!` + `Anchor.toml` + 4 harness constants + 3 CI sites → rebuild → re-baseline artifact with written justification → re-run all 344 tests → regenerate IDL → add `security_txt` |
-| **Evidence** | `docs/security/program-identity.md`, `program-identity-decision.md` |
+| **Evidence** | `program-identity.md` (§1.2a measured, §1.2b the collection), `program-identity-decision.md`, **`f10-impact-inventory.md`** (complete account inventory and the existing-state assessment), `scripts/measure-program-id.py` |
+| **Existing state at risk** | **None.** No deployment on any cluster, no `ProgramData`, no on-chain position, no collection, **no user funds.** Verified by configuration and repository search — `f10-impact-inventory.md` §B.2. The whole migration cost today is a rebuild, a re-baseline and a re-run. |
 | **Owner** | **project owner** |
 | **Closure criteria** | signed decision; artifact rebuilt and re-baselined; every PDA and vault address re-derived; full suite green on the new identity; IDL `address` matches |
 
@@ -86,8 +95,8 @@ proving the scenario, or the work moved to another milestone.
 | ID | Status | Finding | Blocking | Closure criteria |
 |---|---|---|---|---|
 | **O-1** | `REQUIRES_OWNER_DECISION` | No upgrade-authority policy in force. A compromised authority defeats every control in the system, including SI-3.4. | mainnet | 6 decisions in `upgrade-authority-policy.md` §9; multisig created; authority transferred **in the same session as the deploy**; monitoring live before the first deposit |
-| **EXT-1** | `REQUIRES_OWNER_DECISION` | **A `TransferDelegate` holder can take a position NFT and burn it as its owner, permanently stranding the principal.** `TransferDelegate` is what an ordinary escrowless marketplace listing requires. Measured `s4`: 400,000 base units stranded, vault untouched, position still ACTIVE, holder having signed nothing but a listing. | nothing technically — it is live today | Owner acceptance with disclosure, a UI warning before any delegation, and an integration prohibition. **No fix exists that is compatible with I16**, and I16 is the owner's own invariant. `AddBlocker` would close it and would also block escrowless listings. |
-| **EXT-2** | `REQUIRES_OWNER_DECISION` | A marketplace granted `BurnDelegate` (an **owner-managed** plugin, so a holder can grant it) destroys the credential and strands the principal. Measured `s2`. | live today | Documented integration prohibition on ever asking a holder to grant `BurnDelegate`; no on-chain enforcement is available |
+| **EXT-1** | `RISK_ACCEPTED_PENDING_OWNER_APPROVAL` — **conditionally accepted 2026-12-03**, subject to complete documentation and explicit disclosure. Documentation delivered ([`external-stranding-disclosure.md`](external-stranding-disclosure.md) Path 3, [`marketplace-integration-policy.md`](marketplace-integration-policy.md)). **The acceptance signature itself is still unsigned** — disclosure §6. | **A `TransferDelegate` holder can take a position NFT and burn it as its owner, permanently stranding the principal.** `TransferDelegate` is what an ordinary escrowless marketplace listing requires. Measured `s4`: 400,000 base units stranded, vault untouched, position still ACTIVE, holder having signed nothing but a listing. | nothing technically — it is live today | Owner acceptance with disclosure, a UI warning before any delegation, and an integration prohibition. **No fix exists that is compatible with I16**, and I16 is the owner's own invariant. `AddBlocker` would close it and would also block escrowless listings. |
+| **EXT-2** | `RISK_ACCEPTED_PENDING_OWNER_APPROVAL` — conditionally accepted 2026-12-03 as above. Disclosure Path 2; the `BurnDelegate` prohibition is [`marketplace-integration-policy.md`](marketplace-integration-policy.md) §1.1, **policy only, not enforced**. | A marketplace granted `BurnDelegate` (an **owner-managed** plugin, so a holder can grant it) destroys the credential and strands the principal. Measured `s2`. | live today | Documented integration prohibition on ever asking a holder to grant `BurnDelegate`; no on-chain enforcement is available |
 | **O-2a** | `OPEN` | Reconciliation has no runner, scheduler or `updated_slot` cursor. The comparison core exists; nothing calls it. | operational readiness | scheduled sweep running, paged `getProgramAccounts`, incremental cursor |
 | **O-2d** | `OPEN` | No escalation. `custodyAlert` is returned and logged; nothing pages. | operational readiness | injected divergence pages a human, tested |
 | **S1-3** | **`RESOLVED_PENDING_REVIEW`** | Finding state machine. **Implemented**: `drizzle/0007_reconciliation_findings.sql` + `findings.ts` / `findings-store.ts`. 5 states, transitions enforced in the DB (trigger) **and** the application; recurrence reopens with `reopen_count`; append-only; `finding_key`, `first_detected_at` and `is_financial` immutable; **a financial finding can never be suppressed** (CHECK + trigger + app). **25 pure + 28 real-Postgres tests, 0 failures.** | - | met at level A; needs level B confirmation and independent review |
@@ -112,8 +121,8 @@ proving the scenario, or the work moved to another milestone.
 |---|---|---|---|
 | **EXT-3** | `OPEN` | A holder can burn their own position NFT **before maturity**, stranding their principal irreversibly and silently. Measured `s1`, and `s7` proves maturity does not heal it. Self-inflicted, but the protocol gives no warning and offers no recovery. | Disclosure, and a UI confirmation that says the principal becomes permanently unreachable |
 | **EXT-4** | `RECORDED` | `PermanentBurnDelegate` **is removable** by the update authority (`RemovePluginV1`, discriminator 4), and after removal that authority can no longer burn. Measured `s5`. My earlier assertion that it could not be removed was wrong. Harm direction is benign — it gives burn power up, not away — but §8a item 9 must not imply the delegate is immutable once minted. | None; §8a item 9 corrected. Re-measure if mpl-core is ever unpinned |
-| **DET-1** | `OPEN` | A wrong program **owner** on an asset account is undetectable: `ChainReader.account()` returns bytes and discards the owner, so an asset-shaped 33 bytes at the expected address reconciles cleanly even if mpl-core does not own it. Reachability is low — the address comes from the program's own position account. Found by writing §7's table. **Not fixed silently:** the fix is a production interface change across every `ChainReader` implementation. | An `owner` field on the reader, with its own approval |
-| **DET-2** | `OPEN` | A transient RPC failure is classified `UNDECODABLE`/HIGH/QUARANTINE — identical to genuinely corrupt bytes. The per-account guard is right; the label is wrong. A flaky endpoint pages the operator with "this position is corrupt" for every position it touches, which is the fastest way to train people to ignore a HIGH finding. | A distinct transient classification with retry; current behaviour is asserted by test so the fix is deliberate |
+| **DET-1** | `OPEN` | A wrong program **owner** on an asset account is undetectable: `ChainReader.account()` returns bytes and discards the owner, so an asset-shaped 33 bytes at the expected address reconciles cleanly even if mpl-core does not own it. Reachability is low — the address comes from the program's own position account. Found by writing §7's table. **Not fixed silently:** the fix is a production interface change across every `ChainReader` implementation. | An `owner` field on the reader, with its own approval. **Exact proposal delivered 2026-12-03**: [`det-1-det-2-remediation.md`](det-1-det-2-remediation.md) §1 — `accountInfo()` returning `{data, owner}`, a `WRONG_ACCOUNT_OWNER` CRITICAL/ALERT_ONLY divergence, 8 tests, breaking across 2 implementations. **Awaiting approval; not implemented.** |
+| **DET-2** | `OPEN` | A transient RPC failure is classified `UNDECODABLE`/HIGH/QUARANTINE — identical to genuinely corrupt bytes. The per-account guard is right; the label is wrong. A flaky endpoint pages the operator with "this position is corrupt" for every position it touches, which is the fastest way to train people to ignore a HIGH finding. | A distinct transient classification with retry; current behaviour is asserted by test so the fix is deliberate. **Exact proposal delivered 2026-12-03**: [`det-1-det-2-remediation.md`](det-1-det-2-remediation.md) §2 — `TransientChainError`, `CHAIN_READ_FAILED`/MEDIUM/RETRY, run-level `CHAIN_UNAVAILABLE` aggregation, 3 bounded retries, 10 tests, **non-breaking**. Carries the invariant *a sweep that did not read every position is never `clean`*. **Awaiting approval; not implemented.** |
 | **O-7** | `OPEN` | `chain_events` has 4 monthly partitions; nothing schedules more. Writes fail ~4 months out. | scheduler implemented and tested |
 | **O-8** | `REQUIRES_OWNER_DECISION` | Approach A vs B for fee-bearing mints. A is in force and fail-safe. | decision; if B, all 12 proof obligations in `token-2022-policy.md` §3.4 discharged **before** immutability |
 | **O-9** | **`RISK_ACCEPTED_PENDING_OWNER_APPROVAL`** | `mint_authority` unconstrained → supply inflatable after a lock. Dilutes value; cannot touch vault balance or recorded par. | owner sign-off that "redeemable" is a token-count, not a value, guarantee |
@@ -261,7 +270,8 @@ proving the scenario, or the work moved to another milestone.
 | Blockers | **3** - F-10 `REQUIRES_OWNER_DECISION`; R1 and R25 both **`MITIGATED`** |
 | High open | **13** — +EXT-1, EXT-2 (external stranding, live today, no technical fix compatible with I16) |
 | Medium/Low open | **19** — +EXT-3, EXT-4, DET-1, DET-2 |
-| `REQUIRES_OWNER_DECISION` | **6** (F-10, O-1, O-8, R13/O-9 sign-offs, **EXT-1, EXT-2**) |
+| `REQUIRES_OWNER_DECISION` | **4** (F-10, O-1, O-8, R13/O-9 sign-offs). EXT-1 and EXT-2 moved to `RISK_ACCEPTED_PENDING_OWNER_APPROVAL` on 2026-12-03 — conditionally accepted, **signature outstanding** |
+| Awaiting an approval signature | **5** — EXT-1/EXT-2 acceptance (disclosure §6), D2 §8a sign-off, DET-1, DET-2 |
 | Closed this phase | 8 |
 | `RESOLVED_PENDING_REVIEW` | **12 (+S1-3)** — RES-1, RES-4, RES-5, RES-6 and SDF-02 |
 | Residual findings still open | **RES-2** (blocked on O-2g) and **RES-3** (scope reduced). Four of six resolved pending review |
@@ -277,3 +287,30 @@ program**, reachable by a holder's own counterparty, and **Design B neither
 causes nor fixes them**. Evidence:
 [`external-stranding-analysis.md`](external-stranding-analysis.md), 10 probes,
 all executed at level C against the real pinned mpl-core binary.
+
+**Updated later on 2026-12-03, after the owner direction of that date.** Three
+status changes, none of them a closure:
+
+1. **F-10 is the critical path**, by direction. It blocks D2, which blocks
+   Design B. Two new facts were measured: the declared ID is embedded in the
+   artifact as 32 raw bytes at `0x605d8` while the deployable key's bytes are
+   absent, and **an already-created collection would be permanently orphaned**
+   by an identity change. Nothing is deployed and no user funds exist, so the
+   migration is free **today** and becomes unrecoverable at an identifiable
+   moment — see [`f10-impact-inventory.md`](f10-impact-inventory.md) §B.3.
+2. **EXT-1/EXT-2/EXT-3 are conditionally accepted**, with the documentation
+   the direction required now delivered. The three conditions are in
+   [`external-stranding-disclosure.md`](external-stranding-disclosure.md) §6
+   and **the signature is outstanding**. Of the seven controls the policy
+   specifies, **one is implemented** — detection — and it detects the loss
+   rather than preventing it.
+3. **D2 Option C is architecturally accepted and deferred**, by direction:
+   *"Do not create a Squads vault for a provisional or changing program
+   identity."* This replaces the earlier framing. D2 was already BLOCKED
+   behind F-10 on the facts; it is now deferred behind it by instruction as
+   well, which makes the ordering explicit rather than incidental.
+
+**Net effect on the counts: zero findings closed.** Two moved from
+`REQUIRES_OWNER_DECISION` to conditional acceptance pending signature, and two
+(DET-1, DET-2) gained exact remediation proposals that are **not
+implemented.**
