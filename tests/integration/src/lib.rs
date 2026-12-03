@@ -531,6 +531,135 @@ fn key_at(d: &[u8], off: usize) -> Address {
 
 /// Decode `LockPosition` from raw account data (8-byte Anchor discriminator
 /// first). Field offsets follow the struct declaration order in state.rs.
+/// `CreateV2` (discriminator **20**) directly against mpl-core, with an
+/// `Attributes` plugin, so a probe can build an asset shaped like the
+/// production one in a collection whose update authority is an ordinary
+/// keypair.
+///
+/// Only the burn probes use this. The production path goes through
+/// `create_token_lock`, which signs as the `config` PDA; this exists so a test
+/// can hold the update authority itself and measure mpl-core behaviour that
+/// would otherwise need a program change to reach.
+///
+/// Accounts, from `mpl-core-0.12.1/src/generated/instructions/create_v2.rs`:
+/// asset(w,signer), collection(w) or Core, authority(signer) or Core,
+/// payer(w,signer), owner or Core, update_authority or Core, system_program,
+/// log_wrapper.
+pub fn create_asset_in_collection(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    collection: &Address,
+    collection_authority: &Keypair,
+    owner: &Address,
+) -> Result<Address, String> {
+    create_asset_in_collection_opts(svm, payer, collection, collection_authority, owner, false)
+}
+
+/// As above, but `permanent_burn` adds a `PermanentBurnDelegate` **at mint**,
+/// authority `UpdateAuthority`.
+///
+/// Mint time is the only time a permanent delegate can be attached — `P6`
+/// measures that adding one afterwards is refused `Custom(9)` even for the
+/// collection update authority. So this is the only shape in which the
+/// candidate "protocol can always burn" design could exist.
+pub fn create_asset_in_collection_opts(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    collection: &Address,
+    collection_authority: &Keypair,
+    owner: &Address,
+    permanent_burn: bool,
+) -> Result<Address, String> {
+    let core = addr(CORE_ID);
+    let asset = Keypair::new();
+
+    let mut data = vec![20u8];
+    data.push(0); // data_state: DataState::AccountState - comes BEFORE name
+    put_str(&mut data, "Probe Asset");
+    put_str(&mut data, "");
+    // plugins: Option<Vec<PluginAuthorityPair>>
+    data.push(1);
+    let n: u32 = if permanent_burn { 2 } else { 1 };
+    data.extend_from_slice(&n.to_le_bytes());
+    data.push(6); // Plugin::Attributes
+    data.extend_from_slice(&1u32.to_le_bytes()); // one attribute
+    put_str(&mut data, "probe");
+    put_str(&mut data, "1");
+    data.push(1); // authority: Option::Some
+    data.push(2); // PluginAuthority::UpdateAuthority
+    if permanent_burn {
+        data.push(8); // Plugin::PermanentBurnDelegate (empty struct)
+        data.push(1); // authority: Option::Some
+        data.push(2); // PluginAuthority::UpdateAuthority
+    }
+    // external_plugin_adapters: Option<Vec<..>> = None
+    data.push(0);
+
+    let ix = Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(asset.pubkey(), true),
+            AccountMeta::new(*collection, false),
+            AccountMeta::new_readonly(collection_authority.pubkey(), true),
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(*owner, false),
+            AccountMeta::new_readonly(core, false), // update_authority: None
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false), // log_wrapper: None
+        ],
+        data,
+    };
+    send(svm, &[ix], payer, &[&asset, collection_authority])?;
+    Ok(asset.pubkey())
+}
+
+/// mpl-core `BurnV1`, discriminator **12**.
+///
+/// Account order and writability read from the pinned crate's own generated
+/// client (`mpl-core-0.12.1/src/generated/instructions/burn_v1.rs`), not from
+/// documentation:
+///
+/// | # | account | writable | signer | when `None` |
+/// |---|---|---|---|---|
+/// | 0 | asset | **yes** | no | required |
+/// | 1 | collection | **yes** | no | Core id, readonly |
+/// | 2 | payer | **yes** | **yes** | required |
+/// | 3 | authority | no | **yes** | Core id, readonly |
+/// | 4 | system_program | no | no | Core id, readonly |
+/// | 5 | log_wrapper | no | no | Core id, readonly |
+///
+/// Note account 1: the **collection is writable**, because a burn decrements
+/// its `current_size`. Whether the collection's update authority must also
+/// sign is a question this harness exists to measure, not to assume.
+///
+/// Data is `[12, 0]` — the discriminator plus `compression_proof: None`.
+pub fn burn_asset_ix(
+    asset: &Address,
+    collection: Option<&Address>,
+    payer: &Address,
+    authority: Option<&Address>,
+) -> Instruction {
+    let core = addr(CORE_ID);
+    Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            match collection {
+                Some(c) => AccountMeta::new(*c, false),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new(*payer, true),
+            match authority {
+                Some(a) => AccountMeta::new_readonly(*a, true),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data: vec![12u8, 0],
+    }
+}
+
 /// `finalize_nft` — **two accounts only**: `position` (readonly) and `cranker`
 /// (signer).
 ///
@@ -1319,6 +1448,51 @@ pub fn plugin_attributes_empty() -> Vec<u8> {
 /// when present, else the Core program id as a readonly placeholder),
 /// payer(w,signer), authority(readonly,signer) or placeholder, system_program,
 /// log_wrapper or placeholder.
+/// `AddPluginV1` with an explicit `init_authority`, so a test can delegate a
+/// plugin's authority to a **third party** instead of leaving it with the
+/// owner.
+///
+/// `PluginAuthority` encoding, from
+/// `mpl-core-0.12.1/src/generated/types/plugin_authority.rs`:
+/// `None` = 0, `Owner` = 1, `UpdateAuthority` = 2, `Address { address }` = 3.
+///
+/// This exists to answer one security question: can a marketplace that is
+/// granted a plugin authority use it to block a redemption? See the burn
+/// probes.
+pub fn add_plugin_with_authority(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    asset: &Address,
+    collection: Option<&Address>,
+    authority: &Keypair,
+    plugin: Vec<u8>,
+    delegate_to: &Address,
+) -> Result<(), String> {
+    let core = addr(CORE_ID);
+    let mut data = vec![2u8];
+    data.extend_from_slice(&plugin);
+    data.push(1); // Option::Some
+    data.push(3); // PluginAuthority::Address
+    data.extend_from_slice(delegate_to.as_ref());
+    let ix = Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            match collection {
+                Some(c) => AccountMeta::new(*c, false),
+                None => AccountMeta::new_readonly(core, false),
+            },
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(authority.pubkey(), true),
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data,
+    };
+    let extra: Vec<&Keypair> = if authority.pubkey() == payer.pubkey() { vec![] } else { vec![authority] };
+    send(svm, &[ix], payer, &extra)
+}
+
 pub fn add_plugin(
     svm: &mut LiteSVM,
     payer: &Keypair,

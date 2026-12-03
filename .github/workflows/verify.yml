@@ -166,6 +166,12 @@ jobs:
       # principle disagree, and the count was a bare total that could be met
       # while an entire suite was missing.
       #
+      # 97 tests across 10 binaries as of 2026-12-03. The tenth is
+      # burnprobe.rs: 7 Phase 1 measurements for the mandatory-atomic-burn
+      # mandate, which change no production code and exist so mpl-core's burn
+      # rules are MEASURED against the real binary rather than assumed - the
+      # mpl-core crate is client-side, so they cannot be read from its source.
+      #
       # 84 tests across 9 binaries as of 2026-12-02:
       #   coreplugins.rs 21 — R1, BaseAssetV1 vs real plugin-bearing Core assets,
       #                       incl. the permanent-delegate variants (R1-b)
@@ -236,8 +242,11 @@ jobs:
           # repeated transfers never restore redemption rights) = 85,
           # +1 a22 (the marketplace TransferDelegate path on a REDEEMED asset)
           # and +4 a23-a26 (owner decision 2026-12-03: permissionless
-          # finalization must never destroy an NFT) = 90.
-          [ "$n" -ge 90 ] || { echo "::error::expected >=90 passing tests, got $n"; fail=1; }
+          # finalization must never destroy an NFT) = 90, +7 burnprobe.rs
+          # (Phase 1 measurement for the mandatory-atomic-burn mandate; it
+          # changes no production code and exists so the burn rules are
+          # measured against the real mpl-core binary rather than assumed) = 97.
+          [ "$n" -ge 97 ] || { echo "::error::expected >=97 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
