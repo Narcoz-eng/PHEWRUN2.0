@@ -196,7 +196,16 @@ fn v3_v4_v5_transfer_then_only_the_new_owner_can_redeem() {
     let p = c.env.position(&lock.position);
     assert_eq!(p.stored_status, Position::REDEEMED);
     assert_eq!(p.redeemed_amount, 300_000);
-    assert_eq!(p.disposition, Some(0), "disposition BURN was recorded");
+    // OWNER DECISION 2026-12-03: the redeemer's choice is accepted for wire
+    // compatibility and NEVER stored. `redeem` always records `Keep`, so no
+    // previous owner's preference can become a stored instruction a stranger
+    // could execute against a later owner. This call passed disposition = 0
+    // (Burn) and the position records 1 (Keep).
+    assert_eq!(
+        p.disposition,
+        Some(1),
+        "the redeemer asked for BURN(0); the position must record KEEP(1)"
+    );
     assert!(p.redeemed_ts > 0, "redeemed_ts must be the cluster's clock");
 }
 

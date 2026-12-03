@@ -19,11 +19,40 @@ pub enum ProductKind {
     LpClmm,
 }
 
-/// What happens to the collectible when the position is redeemed. Recorded at
-/// redemption so the follow-up `finalize_nft` is non-discretionary.
+/// **INERT LEGACY DATA. Nothing on chain acts on this value.**
+///
+/// It was originally "what happens to the collectible when the position is
+/// redeemed", recorded so that `finalize_nft` would be non-discretionary. That
+/// design is **rejected** (owner decision, 2026-12-03):
+///
+/// > Alice redeems and chooses `Burn`. Alice sells the redeemed NFT to Bob. A
+/// > permissionless cranker calls `finalize_nft`. Bob's NFT is burned on
+/// > Alice's decision.
+///
+/// A previous owner's stored preference can never authorise destroying a
+/// current owner's asset. Two independent mechanisms now make that impossible:
+///
+/// 1. **`finalize_nft` cannot reach the asset.** Its account list is
+///    `position` (readonly) and `cranker` (signer) — **no asset account and no
+///    Core program**, so it cannot CPI to mpl-core at all. Destruction is not
+///    forbidden by a check; it has no route. Asserted by
+///    `t_finalize_nft_cannot_reach_the_asset`.
+/// 2. **`redeem` no longer records a destructive preference.** It accepts the
+///    argument for wire compatibility and always stores `Keep`.
+///
+/// The variants are **not reordered**, because existing accounts hold `Burn`
+/// as discriminant `0` and renumbering would silently reinterpret them. The
+/// variant is retained and inert, which is why no migration is required — see
+/// `docs/security/nft-lifecycle-and-transferability.md` §3.
+///
+/// If burning is ever supported it must be a **separate instruction requiring
+/// the current owner's signature at execution time**.
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
 pub enum Disposition {
+    /// **DEPRECATED and inert.** Discriminant `0`. Held by positions redeemed
+    /// before 2026-12-03. Nothing acts on it.
     Burn,
+    /// What every redemption records from 2026-12-03 onward.
     Keep,
 }
 

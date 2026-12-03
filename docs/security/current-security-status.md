@@ -15,14 +15,44 @@ Date: 2026-12-01 · Branch `security/closure-phase` · HEAD **`bd76d27`**
 
 ---
 
+## 0. ⚠️ The deployable artifact has changed and is NOT approved
+
+| | |
+|---|---|
+| Approved baseline | `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f` |
+| **Current build** | **`54084ac6dc440b53aeadd39a95b9ec78b2b175911fff2e3afe824fb367e9ecc3`** |
+| Reproducible? | **yes** — `scripts/check-artifact.sh` built it twice to the same hash |
+| Gate | **`ARTIFACT INTEGRITY FAILED`** — "deployable artifact changed and is NOT approved" |
+| Re-baselined? | **NO.** `--approve` has not been run. |
+
+**Why it changed.** The owner rejected the `Disposition::Burn` design on
+2026-12-03 and required that permissionless finalization never destroy an NFT.
+Implementing that touched `programs/phew-lock/src/{lib,state}.rs`:
+`redeem` now always stores `Disposition::Keep` instead of the caller's choice,
+and `finalize_nft`'s contract — that it holds no asset account and no Core
+program, so it *cannot* burn — is documented as load-bearing. Details and the
+four regression tests:
+[`nft-lifecycle-and-transferability.md`](nft-lifecycle-and-transferability.md)
+§3.
+
+**Consequence.** The `program` CI job will **fail** until the new hash is
+approved. That failure is the mechanism keeping the decision with the owner,
+and it must not be bypassed by re-baselining without review.
+
+**Every level-C, D and F result elsewhere in this document was measured against
+the OLD artifact**, except the 5 LiteSVM suites re-run after the change (90
+tests, 0 failures). Validator evidence from run #18 describes `ad9ffb02…`.
+
+---
+
 ## 1. Evidence levels — never collapsed into one label
 
 | | Level | State |
 |---|---|---|
-| **A** | Windows local execution | ✅ **436** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
+| **A** | Windows local execution | ✅ **441** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
 | **B** | Linux CI execution | ✅ **all 6 jobs green at `9390035`** (run **#18**, id 46949977675). Also green at `bd76d27` (#14) and `47991b7` (#15). The two held commits are docs-only and provably identical in every executable path — see 2.2 |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
-| **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact |
+| **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact — **at the OLD hash. See the artifact notice below.** |
 | **E** | **Genuine upgradeable-loader deployment** | 🔴 **BLOCKED by F-10. Never attempted.** |
 | **F** | Full real-validator lifecycle over RPC | ✅ **47/47 scenarios, run #18** — **against D, not E**. Includes **R1-a 13/13 in 82.41 s** |
 | **G** | Independent external audit | ❌ **nothing** |
@@ -48,11 +78,11 @@ for.**
 | reconciliation vs real Postgres | 13 | ✅ | ✅ |
 | **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ✅ at `c8a670f` |
 | **escalation + residual findings vs real Postgres**, as the real non-superuser roles | **34** | ✅ | ✅ **run #18** for 26; the 8 RES-1/3/6 tests not yet in CI |
-| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **85** | ✅ | ✅ at `c8a670f` for 82; a19/a20/a21 not yet in CI |
+| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **90** | ✅ | ✅ at `c8a670f` for 82; a19–a26 not yet in CI |
 | validator harness unit | **10** | ✅ | ✅ **run #18**, 10 passed |
-| **Total executed locally (test-runner tests)** | **436** | **0 failures** | |
+| **Total executed locally (test-runner tests)** | **441** | **0 failures** | |
 
-`183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`, then `341 + 85 + 10 = 436`.
+`183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`, then `341 + 90 + 10 = 441`.
 Measured 2026-12-02 against a local PostgreSQL 17.6 with migrations
 `0000`–`0009` applied.
 

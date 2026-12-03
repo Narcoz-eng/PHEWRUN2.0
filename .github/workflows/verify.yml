@@ -232,10 +232,12 @@ jobs:
           echo "  total passed: $n   total failed: $f"
           [ "$f" -eq 0 ] || { echo "::error::$f test(s) failed"; fail=1; }
           # 61 as of 2026-11-30, +21 coreplugins.rs (R1) = 82, +2 adversarial
-          # (I11 and I1 from the invariant register) = 84, +1 adversarial
-          # a21 (I16: repeated transfers never restore redemption rights,
-          # the owner's mandatory regression test 10) = 85.
-          [ "$n" -ge 85 ] || { echo "::error::expected >=85 passing tests, got $n"; fail=1; }
+          # (I11 and I1 from the invariant register) = 84, +1 a21 (I16:
+          # repeated transfers never restore redemption rights) = 85,
+          # +1 a22 (the marketplace TransferDelegate path on a REDEEMED asset)
+          # and +4 a23-a26 (owner decision 2026-12-03: permissionless
+          # finalization must never destroy an NFT) = 90.
+          [ "$n" -ge 90 ] || { echo "::error::expected >=90 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()

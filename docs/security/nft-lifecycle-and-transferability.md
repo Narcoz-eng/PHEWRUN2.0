@@ -119,7 +119,183 @@ the same test, which proves the refusal is about the **route**, not the person.
 
 ---
 
-## 3. The conflict: `Disposition::Burn`
+## 2a. Investigation: was a redeemed NFT's *transfer* ever rejected?
+
+**No. It was never the transfer. The reporting was ambiguous and that was my
+error.**
+
+A reviewer read the previous revision's log lines —
+
+```
+A21 hop 1   REJECTED InstructionError(0, Custom(6005))  | state unchanged
+```
+
+— as the **transfer** being rejected, which would mean the product invariant
+was broken. The label was mine and it did not say which of the hop's two
+operations the line described. Each hop performs two operations with **opposite
+expected outcomes**:
+
+| | operation | program | expected |
+|---|---|---|---|
+| **A** | `TransferV1` | **mpl-core only** | **SUCCEEDS** |
+| **B** | `redeem` | **Phew Run** | refused `6005` |
+
+The `6005` has always come from **B**. The test now labels and logs both, and
+answers each question put to it with a program trace.
+
+### Re-run with both operations logged, 2026-12-03
+
+```
+A21 hop 1 TRANSFER  ** SUCCEEDED ** DDBX5qmk... -> 6zCRLDJE...  | Program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d invoke [1]
+A21 hop 1 REDEEM (not the transfer)   REJECTED InstructionError(0, Custom(6005))  | state unchanged
+A21 hop 2 TRANSFER  ** SUCCEEDED ** 6zCRLDJE... -> DxU7SHQ8...  | Program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d invoke [1]
+A21 hop 2 REDEEM (not the transfer)   REJECTED InstructionError(0, Custom(6005))  | state unchanged
+A21 hop 3 TRANSFER  ** SUCCEEDED ** DxU7SHQ8... -> BAgJCGXX...  | Program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d invoke [1]
+A21 hop 3 REDEEM (not the transfer)   REJECTED InstructionError(0, Custom(6005))  | state unchanged
+A21 hop 4 TRANSFER  ** SUCCEEDED ** BAgJCGXX... -> 2FEpcs95...  | Program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d invoke [1]
+A21 hop 4 REDEEM (not the transfer)   REJECTED InstructionError(0, Custom(6005))  | state unchanged
+A21 hop 5 TRANSFER  ** SUCCEEDED ** 2FEpcs95... -> 6S7s4iSY...  | Program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d invoke [1]
+A21 hop 5 REDEEM (not the transfer)   REJECTED InstructionError(0, Custom(6005))  | state unchanged
+
+A21 five SALES all succeeded; five REDEMPTIONS all refused 6005; zero paid
+```
+
+The owner address changes at every hop, and each hop's seller is the previous
+hop's buyer — so the chain really moved through five distinct wallets.
+
+### The six questions, answered
+
+| # | Question | Answer | How it is established |
+|---|---|---|---|
+| 1 | **Which program emitted `Custom(6005)`?** | **Phew Run**, `PhewLock11111111111111111111111111111111111`. `6005` is `PhewError::AlreadyRedeemed`, declared in `programs/phew-lock/src/errors.rs`. | It is returned by the **`redeem`** instruction. The transfer transaction's logs contain no Phew Run invoke at all, asserted directly: `assert!(!logs.iter().any(\|l\| l.contains(&LOCK_ID.to_string())))`. |
+| 2 | **Was the failing operation a direct Core `TransferV1`?** | **No.** The failing operation was `redeem`. **Every `TransferV1` succeeded**, 5 of 5. | The transfer is unwrapped, not `expect_err`-ed — a failed transfer **panics** the test. Five hops passing means five transfers succeeded, and `asset_owner` is asserted equal to the new owner after each. |
+| 3 | **Was a Phew Run instruction or transfer hook invoked first?** | **No.** The sale transaction has **exactly one top-level instruction** and its program is mpl-core. | `assert_eq!(invoked.len(), 1)` on the `invoke [1]` log lines, plus an assertion that the only top-level program is `CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d`. `transfer_asset_logged` additionally asserts the Phew Run program id does not appear in the instruction's **account list**. There is no transfer hook: Token-2022 transfer hooks apply to *token* transfers, not Core assets, and a hook-bearing mint is refused at lock time anyway (`t22_transfer_hook_is_refused`, `t5`). |
+| 4 | **Does any redeemed-state guard affect the transfer path?** | **No.** `redeem` performs **no Core CPI**, so redemption writes nothing to the asset. The `AlreadyRedeemed` check reads `position.stored_status` and gates only the payout. | `a22` attaches a `TransferDelegate` to the asset **after** redemption and it succeeds — if redemption had altered or locked the asset, that would fail. `f12`/`r1_12` assert the asset's **byte length and owner** are unchanged by a refused redemption. |
+| 5 | **Does the plugin configuration allow direct transfers after redemption?** | **Yes.** The only plugin ever attached is `Plugin::Attributes`, which does not gate transfers. No `FreezeDelegate`, no `PermanentFreezeDelegate`, no `PermanentTransferDelegate`. | §1 of this document, and the five successful post-redemption transfers above. |
+| 6 | **Does the same hold through the supported marketplace path?** | **Yes.** | `a22_a_redeemed_position_transfers_through_the_marketplace_path_too`: a `TransferDelegate` is attached to a **redeemed** asset, settlement succeeds, the buyer is refused `6005`, and the **buyer then sells it on again**. Neither path invokes Phew Run. |
+
+### The required result, restated and met
+
+> *"A legitimate current owner can transfer a redeemed NFT to another owner,
+> and that new owner can transfer it again."*
+
+**PASS at level C, executed.** `a21` does it five times in sequence; `a22` does
+it twice through the listed path. **No `AlreadyRedeemed` protection was
+weakened** — `6005` still refuses every redemption attempt, which is the point:
+**transfer authorization and redemption authorization are independent**, and
+these tests measure both halves of that independence in the same transaction
+sequence.
+
+**NOT EXECUTED at level F.** `rpc_transferability.rs` `t4` and `t5` are the
+level-F equivalents. They are written and compiling and have run nowhere.
+
+---
+
+## 3. The `Disposition::Burn` conflict — REJECTED by the owner and FIXED
+
+> **Owner decision, 2026-12-03.** The `Disposition::Burn` design is rejected.
+> `finalize_nft` must never burn or destroy an asset; a previous owner's stored
+> preference is never sufficient authorisation. Implemented below.
+
+### What was changed
+
+Two independent mechanisms, so neither alone is load-bearing.
+
+**(1) `finalize_nft` cannot reach the asset — structural, not checked.** Its
+account list is `position` (readonly) and `cranker` (signer). **No asset
+account, no Core program account**, nothing writable. It cannot CPI to mpl-core
+at all, so there is no route to `BurnV1` or `TransferV1` to forbid. The
+instruction's doc comment now says this is load-bearing and that the asset and
+Core program must never be added, and
+`a25_finalize_nft_cannot_reach_the_asset_at_all` asserts the account list
+itself — so a future change that reintroduces the rejected design fails a test
+rather than reaching production.
+
+**(2) `redeem` no longer records a destructive preference.** It accepts the
+`disposition` argument for wire compatibility and **always stores `Keep`**:
+
+```rust
+// OWNER DECISION 2026-12-03: never record a destructive preference. The
+// argument is accepted for wire compatibility and deliberately ignored; a
+// previous owner's stored choice must never be able to authorise destroying a
+// later owner's asset.
+let _ = disposition;
+p.disposition = Some(Disposition::Keep);
+```
+
+So there is no stored instruction for a later caller to execute, whatever the
+redeemer asked for.
+
+### Why no migration is required — proven from the account schema
+
+`Disposition` is **retained as inert legacy data** and its variants are **not
+reordered**:
+
+```rust
+pub enum Disposition { Burn, Keep }   // Burn = 0, Keep = 1  (unchanged)
+```
+
+| Question | Answer | Proof |
+|---|---|---|
+| Does the account layout change? | **No.** | No field is added, removed, resized or moved. `LockPosition.disposition` is still `Option<Disposition>` at the same offset. `InitSpace` is unchanged, so no reallocation. |
+| Can existing accounts still be deserialised? | **Yes.** | The variant discriminants are identical. A stored `0` still deserialises as `Disposition::Burn`. |
+| Can a stored `Burn` cause destruction? | **No.** | Nothing on chain reads `disposition` except the `NftFinalized` event, and `finalize_nft` cannot reach the asset. The value is reportable and inert. |
+| Is a migration needed? | **No, and one would be harmful.** | Rewriting historical `Burn` values to `Keep` would falsify the record of what those redeemers asked for, to no benefit — the value is already incapable of causing harm. |
+
+Positions redeemed **before** this change hold `Burn`; positions redeemed
+**after** hold `Keep`. Both are inert. That asymmetry is the honest record and
+is not papered over.
+
+### The regression tests the decision requires — all executed
+
+| Required proof | Test | Result |
+|---|---|---|
+| Alice cannot authorize a future burn after selling the NFT | `a23_a_redeemer_cannot_record_a_burn_for_a_future_owner` | **PASS.** Alice redeems passing `disposition = 0` (`Burn`); the position's raw bytes record discriminant **`1`** (`Keep`). Asserted at the byte level, not through a getter. |
+| A permissionless cranker cannot destroy Bob's NFT | `a24_a_permissionless_cranker_cannot_destroy_a_later_owners_nft` | **PASS.** The rejected scenario end to end: Alice redeems asking for `Burn`, sells to Bob, **a stranger lands `finalize_nft` and it succeeds** (it is permissionless), and Bob's asset is byte-identical afterwards — same data, same program owner, **same lamports**. Bob then sells it to Carol. |
+| Finalization cannot change ownership or destroy the asset | `a25_finalize_nft_cannot_reach_the_asset_at_all` | **PASS.** Exactly 2 accounts; **none writable**; no asset account; no Core program. Plus a behavioural check that the asset's bytes and the position are unchanged after a real call. |
+| Repeated finalization is safe | `a26_repeated_finalization_by_different_callers_is_safe` | **PASS.** Refused before redemption (`6006`). Then **ten landings by five different callers** — asset bytes, token balances, vault and position all unchanged. |
+
+```
+A23 Alice asked for BURN(0); the position recorded KEEP(1)
+A24 stranger finalized; Bob's NFT intact and still sellable
+A25 finalize_nft: 2 accounts, none writable, no asset, no Core program
+A26 finalize before redemption refused: InstructionError(0, Custom(6006))
+A26 ten finalizations by five callers: nothing changed
+```
+
+### ⚠️ This changed the deployable artifact
+
+`programs/phew-lock/src/{lib,state}.rs` changed, so the SBF artifact changed:
+
+| | |
+|---|---|
+| Approved baseline | `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f` |
+| **New, unapproved** | `54084ac6dc440b53aeadd39a95b9ec78b2b175911fff2e3afe824fb367e9ecc3` |
+| Build reproducible? | **yes** — `scripts/check-artifact.sh` built it twice to the same hash |
+| Gate status | **`ARTIFACT INTEGRITY FAILED` — "deployable artifact changed and is NOT approved"** |
+
+**The baseline has NOT been re-approved and `--approve` has not been run.** That
+is deliberate: the gate failing is the mechanism that forces this decision to
+be yours rather than mine. **Until you approve the new hash, the `program` job
+in CI will fail** — correctly.
+
+### If burning is ever wanted
+
+It must be a **separate instruction taking the asset, the Core program, and the
+signature of the asset's CURRENT owner at execution time**. Not permissionless,
+and not driven by any stored value. Then it is an owner destroying their own
+property, which is their right and is not a protocol restriction.
+
+### What was NOT done
+
+No check was added to `redeem` or to any transfer path. Transferability is
+untouched: `a21`, `a22` and §2a show redeemed assets still transfer freely, and
+`AlreadyRedeemed` still refuses every redemption attempt. **Transfer
+authorization and redemption authorization remain independent.**
+
+---
+
+## 3a. The original analysis, for the record
 
 **This is the one place the current design conflicts with the owner
 requirement, and it is latent rather than live.**

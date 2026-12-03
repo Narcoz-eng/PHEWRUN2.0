@@ -583,21 +583,30 @@ fn a20_one_asset_can_back_only_one_position() {
     println!("A20 control: a fresh asset got its own position at {position2}");
 }
 
-/// **Owner requirement, 2026-12-02: unrestricted NFT transferability.**
-/// Requirement 10 — repeated transfers never restore redemption rights.
+/// **Owner requirement I16, mandatory regression test 10.**
+/// Repeated transfers of a redeemed position never restore redemption rights.
 ///
-/// `a19` proved one hop. This proves a chain, which is the laundering shape: a
-/// redeemed position passed through several wallets in the hope that some state
-/// resets. Each hop is a real `TransferV1` through the real mpl-core binary,
-/// and each is followed by a real redemption attempt.
+/// ## Read the two outcomes per hop separately
 ///
-/// Three things are asserted at every hop, not just at the end:
-///   * the transfer itself SUCCEEDS — transferability is the product invariant,
-///     and a redeemed position must stay sellable;
-///   * redemption is refused with `6005` `AlreadyRedeemed`, the reason that
-///     says "spent", never `6000` `NotAssetOwner`, which would be false
-///     because each holder genuinely is the owner;
-///   * the position's own terms do not drift.
+/// A previous revision of this test printed one line per hop, labelled
+/// `A21 hop N  REJECTED ... Custom(6005)`, and a reviewer reasonably read that
+/// as *the transfer* being rejected. It was not — the label was mine and it was
+/// ambiguous. **Every hop performs two operations with opposite expected
+/// outcomes**, and they are now labelled and logged separately:
+///
+/// | | operation | program | expected |
+/// |---|---|---|---|
+/// | **A** | `TransferV1` | **mpl-core only** | **SUCCEEDS** |
+/// | **B** | `redeem` | **Phew Run** | refused `6005` |
+///
+/// `Custom(6005)` is `PhewError::AlreadyRedeemed`, emitted by the Phew Run
+/// program from the redemption instruction. **It has never come from a
+/// transfer.** The transfer transaction contains exactly one instruction whose
+/// program is mpl-core, and `transfer_asset_logged` asserts that the Phew Run
+/// program does not appear in its account list at all.
+///
+/// The transfer is also unwrapped, not `expect_err`-ed: a failed transfer
+/// panics this test. Five hops passing means five transfers succeeded.
 #[test]
 fn a21_repeated_transfers_never_restore_redemption_rights() {
     let mut e = env(1_000_000);
@@ -610,31 +619,64 @@ fn a21_repeated_transfers_never_restore_redemption_rights() {
                        &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
     send(&mut e.svm, &[ix], &dep, &[]).expect("the owner redeems once");
     assert_eq!(token_amount(&e.svm, &vault), 0, "vault emptied");
+    assert_eq!(read_position(&e.svm, &position).stored_status, Position::REDEEMED);
 
     let mut holder = dep;
     for hop in 1..=5 {
         let next = funded(&mut e.svm, 10 * SOL);
         let next_ata = create_ata(&mut e.svm, &e.authority, &next.pubkey(), &e.mint.pubkey());
+        let seller = holder.pubkey();
 
-        transfer_asset(&mut e.svm, &holder, &asset.pubkey(), &coll, &holder, &next.pubkey())
-            .unwrap_or_else(|err| panic!(
-                "hop {hop}: a redeemed position must stay transferable, got {err}"
-            ));
-        assert_eq!(asset_owner(&e.svm, &asset.pubkey()), next.pubkey(),
-                   "hop {hop}: ownership moved");
+        // ── A: the SALE. Must SUCCEED. ─────────────────────────────────────
+        let logs = transfer_asset_logged(
+            &mut e.svm, &holder, &asset.pubkey(), &coll, &holder, &next.pubkey(),
+        )
+        .unwrap_or_else(|err| panic!(
+            "hop {hop}: TRANSFER FAILED, but a redeemed position must stay \
+             transferable. This is the I16 product invariant. Error: {err}"
+        ));
 
+        assert_eq!(
+            asset_owner(&e.svm, &asset.pubkey()), next.pubkey(),
+            "hop {hop}: the sale must have moved ownership on chain"
+        );
+        // The sale invoked mpl-core and nothing else. Proven from the logs, not
+        // from the absence of an error.
+        let invoked: Vec<&String> = logs.iter().filter(|l| l.contains("invoke [1]")).collect();
+        assert_eq!(invoked.len(), 1, "hop {hop}: a sale must be ONE top-level invoke, got {invoked:?}");
+        assert!(
+            invoked[0].contains(&CORE_ID.to_string()),
+            "hop {hop}: the sale's only top-level program must be mpl-core, got {:?}", invoked[0]
+        );
+        assert!(
+            !logs.iter().any(|l| l.contains(&LOCK_ID.to_string())),
+            "hop {hop}: the Phew Run program must not be invoked by a sale. Logs: {logs:?}"
+        );
+        println!("  A21 hop {hop} TRANSFER  ** SUCCEEDED ** {seller} -> {}  | {}",
+                 next.pubkey(), invoked[0]);
+
+        // ── B: the REDEMPTION by the new owner. Must be refused 6005. ──────
         let ix = redeem_ix(&position, &asset.pubkey(), &next.pubkey(),
                            &e.mint.pubkey(), &vault, &next_ata, &e.token, 0);
         let err = rejected_and_inert(
-            &format!("A21 hop {hop}"), &mut e, ix, &next, &vault, &next_ata, &position,
+            &format!("A21 hop {hop} REDEEM (not the transfer)"),
+            &mut e, ix, &next, &vault, &next_ata, &position,
         );
         assert!(
             err.contains("6005"),
-            "hop {hop}: expected AlreadyRedeemed 6005 - the position is spent. \
-             6000 NotAssetOwner would be false, this holder IS the owner. Got {err}"
+            "hop {hop}: expected AlreadyRedeemed 6005 from the REDEMPTION - the \
+             position is spent. 6000 NotAssetOwner would be false, this holder \
+             IS the owner. Got {err}"
         );
         assert_eq!(token_amount(&e.svm, &next_ata), 0, "hop {hop}: paid nothing");
         assert_eq!(token_amount(&e.svm, &vault), 0, "hop {hop}: vault still empty");
+
+        // Ownership survived the refused redemption: the refusal did not undo
+        // the sale, which would be a different way to break I16.
+        assert_eq!(
+            asset_owner(&e.svm, &asset.pubkey()), next.pubkey(),
+            "hop {hop}: the refused redemption must not have reverted ownership"
+        );
 
         let p = read_position(&e.svm, &position);
         assert_eq!(p.stored_status, Position::REDEEMED, "hop {hop}: status drifted");
@@ -643,5 +685,252 @@ fn a21_repeated_transfers_never_restore_redemption_rights() {
 
         holder = next;
     }
-    println!("A21 five hops, five 6005 refusals, zero paid, terms never drifted");
+    println!("A21 five SALES all succeeded; five REDEMPTIONS all refused 6005; zero paid");
+}
+
+/// **I16, investigation question 6: the supported marketplace transfer path.**
+///
+/// A non-custodial listing grants an owner-managed `TransferDelegate` rather
+/// than moving the asset. The question asked was whether a **redeemed** asset
+/// is still transferable through that path, which `a21` does not answer because
+/// it uses the plain owner-signed route.
+///
+/// Both paths are exercised here on the same redeemed asset, in sequence.
+#[test]
+fn a22_a_redeemed_position_transfers_through_the_marketplace_path_too() {
+    let mut e = env(1_000_000);
+    let (asset, position, vault) = lock(&mut e, 90_000, 0);
+    let coll = e.collection.pubkey();
+    let dep = e.depositor.insecure_clone();
+
+    let ix = redeem_ix(&position, &asset.pubkey(), &dep.pubkey(),
+                       &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
+    send(&mut e.svm, &[ix], &dep, &[]).expect("owner redeems");
+    assert_eq!(read_position(&e.svm, &position).stored_status, Position::REDEEMED);
+
+    // The listing, attached AFTER redemption. If any redeemed-state guard
+    // touched the asset, this would already fail.
+    add_plugin(&mut e.svm, &dep, &asset.pubkey(), Some(&coll), &dep,
+               plugin_transfer_delegate())
+        .expect("a redeemed position must still be listable (TransferDelegate)");
+
+    // Settlement through the listed asset.
+    let buyer = funded(&mut e.svm, 10 * SOL);
+    let logs = transfer_asset_logged(
+        &mut e.svm, &dep, &asset.pubkey(), &coll, &dep, &buyer.pubkey(),
+    )
+    .expect("a listed, redeemed position must still settle");
+    assert_eq!(asset_owner(&e.svm, &asset.pubkey()), buyer.pubkey());
+    assert!(
+        !logs.iter().any(|l| l.contains(&LOCK_ID.to_string())),
+        "the Phew Run program must not be invoked by a marketplace settlement"
+    );
+
+    // And the buyer still gets nothing, for the right reason.
+    let buyer_ata = create_ata(&mut e.svm, &e.authority, &buyer.pubkey(), &e.mint.pubkey());
+    let ix = redeem_ix(&position, &asset.pubkey(), &buyer.pubkey(),
+                       &e.mint.pubkey(), &vault, &buyer_ata, &e.token, 0);
+    let err = rejected_and_inert("A22 buyer redeems", &mut e, ix, &buyer,
+                                 &vault, &buyer_ata, &position);
+    assert!(err.contains("6005"), "expected 6005 AlreadyRedeemed, got {err}");
+    assert_eq!(token_amount(&e.svm, &buyer_ata), 0, "the buyer is paid nothing");
+
+    // Second hop, through the same listed path, to answer "and that new owner
+    // can transfer it again".
+    let buyer2 = funded(&mut e.svm, 10 * SOL);
+    transfer_asset_logged(&mut e.svm, &buyer, &asset.pubkey(), &coll, &buyer, &buyer2.pubkey())
+        .expect("the new owner must be able to sell it on again");
+    assert_eq!(asset_owner(&e.svm, &asset.pubkey()), buyer2.pubkey());
+    println!("A22 redeemed asset: listed, settled, re-sold. Neither path touches Phew Run.");
+}
+
+// ════════════════════════ owner decision, 2026-12-03 ════
+//
+// Permissionless finalization must never destroy an NFT. The rejected
+// scenario, verbatim:
+//
+//   1. Alice redeems a position and chooses Burn.
+//   2. Alice transfers the redeemed NFT to Bob.
+//   3. Bob becomes its legitimate owner.
+//   4. A permissionless cranker calls finalize_nft.
+//   5. Bob's NFT is burned based on Alice's previous decision.
+//
+// These four tests are the regression set the decision requires.
+
+/// **Requirement: Alice cannot authorize a future burn after selling the NFT.**
+///
+/// Alice's choice is not merely ineffective — it is **never recorded**.
+/// `redeem` accepts the `disposition` argument for wire compatibility and
+/// always stores `Keep`. So there is no stored instruction for a later caller
+/// to execute, whatever Alice asked for.
+#[test]
+fn a23_a_redeemer_cannot_record_a_burn_for_a_future_owner() {
+    let mut e = env(1_000_000);
+    let (asset, position, vault) = lock(&mut e, 120_000, 0);
+    let alice = e.depositor.insecure_clone();
+
+    // Alice asks for BURN explicitly: disposition = 0 is Disposition::Burn.
+    let ix = redeem_ix(&position, &asset.pubkey(), &alice.pubkey(),
+                       &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
+    send(&mut e.svm, &[ix], &alice, &[]).expect("Alice redeems, asking for BURN");
+    assert_eq!(token_amount(&e.svm, &vault), 0);
+
+    // The position records KEEP (1), not BURN (0). Read from the raw account.
+    let raw = e.svm.get_account(&position).expect("position");
+    // LockPosition: ... stored_status at 164, then Option<Disposition> at 165.
+    let opt_tag = raw.data[165];
+    let disp = raw.data[166];
+    assert_eq!(opt_tag, 1, "a redeemed position must have Some(disposition)");
+    assert_eq!(
+        disp, 1,
+        "the position must record Disposition::Keep (1), NOT Burn (0), even \
+         though the redeemer asked for Burn. A previous owner's preference must \
+         never become a stored instruction a stranger can execute against a \
+         later owner. Got discriminant {disp}"
+    );
+    println!("A23 Alice asked for BURN(0); the position recorded KEEP(1)");
+}
+
+/// **Requirement: a permissionless cranker cannot destroy Bob's NFT.**
+///
+/// The full rejected scenario, executed end to end.
+#[test]
+fn a24_a_permissionless_cranker_cannot_destroy_a_later_owners_nft() {
+    let mut e = env(1_000_000);
+    let (asset, position, vault) = lock(&mut e, 150_000, 0);
+    let coll = e.collection.pubkey();
+    let alice = e.depositor.insecure_clone();
+
+    // 1-2. Alice redeems asking for BURN, then sells to Bob.
+    let ix = redeem_ix(&position, &asset.pubkey(), &alice.pubkey(),
+                       &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
+    send(&mut e.svm, &[ix], &alice, &[]).expect("Alice redeems with BURN");
+
+    let bob = funded(&mut e.svm, 10 * SOL);
+    transfer_asset(&mut e.svm, &alice, &asset.pubkey(), &coll, &alice, &bob.pubkey())
+        .expect("Alice sells the redeemed NFT to Bob");
+    assert_eq!(asset_owner(&e.svm, &asset.pubkey()), bob.pubkey(), "3. Bob is the owner");
+
+    let before = e.svm.get_account(&asset.pubkey()).expect("asset exists before");
+
+    // 4. A stranger — not Alice, not Bob, with no relationship to the position
+    //    — lands finalize_nft. It is permissionless, so this SUCCEEDS.
+    let stranger = funded(&mut e.svm, 10 * SOL);
+    let ix = finalize_nft_ix(&position, &stranger.pubkey());
+    send(&mut e.svm, &[ix], &stranger, &[])
+        .expect("finalize_nft is permissionless, so a stranger's call must succeed");
+
+    // 5. And Bob's NFT is untouched. This is the requirement.
+    let after = e.svm.get_account(&asset.pubkey())
+        .expect("5. Bob's NFT must still EXIST after a stranger finalized it");
+    assert_eq!(after.data, before.data, "the asset's bytes must be unchanged");
+    assert_eq!(after.owner, before.owner, "the asset's program owner unchanged");
+    assert_eq!(after.lamports, before.lamports, "not even the rent was taken");
+    assert_eq!(asset_owner(&e.svm, &asset.pubkey()), bob.pubkey(),
+               "and Bob is still the NFT's owner");
+
+    // Bob can still sell it on, which is the point of keeping it alive.
+    let carol = funded(&mut e.svm, 10 * SOL);
+    transfer_asset(&mut e.svm, &bob, &asset.pubkey(), &coll, &bob, &carol.pubkey())
+        .expect("Bob must still be able to sell the NFT after finalization");
+    assert_eq!(asset_owner(&e.svm, &asset.pubkey()), carol.pubkey());
+    println!("A24 stranger finalized; Bob's NFT intact and still sellable");
+}
+
+/// **Requirement: finalization cannot change ownership or destroy the asset.**
+///
+/// Structural, not behavioural. `finalize_nft`'s account list is `position`
+/// (readonly) and `cranker` (signer): **no asset account and no Core program
+/// account**, so it cannot CPI to mpl-core at all. There is no route to
+/// `BurnV1` or `TransferV1` to forbid.
+///
+/// This asserts the account list itself, so a future change that adds the
+/// asset or the Core program — reintroducing the rejected design — fails here
+/// rather than in production.
+#[test]
+fn a25_finalize_nft_cannot_reach_the_asset_at_all() {
+    let mut e = env(1_000_000);
+    let (asset, position, vault) = lock(&mut e, 60_000, 0);
+    let dep = e.depositor.insecure_clone();
+    let cranker = funded(&mut e.svm, 10 * SOL);
+
+    let ix = finalize_nft_ix(&position, &cranker.pubkey());
+
+    assert_eq!(ix.accounts.len(), 2,
+               "finalize_nft must take exactly 2 accounts; got {:?}", ix.accounts);
+    assert!(
+        !ix.accounts.iter().any(|m| m.pubkey == asset.pubkey()),
+        "finalize_nft must NOT take the asset account - with it, a burn becomes \
+         possible and the rejected design returns"
+    );
+    assert!(
+        !ix.accounts.iter().any(|m| m.pubkey == addr(CORE_ID)),
+        "finalize_nft must NOT take the mpl-core program - without it there is \
+         no route to BurnV1 or TransferV1"
+    );
+    assert!(
+        !ix.accounts.iter().any(|m| m.is_writable),
+        "finalize_nft must hold NOTHING writable: it is a no-op plus an event, \
+         which is exactly why it is safe to leave permissionless"
+    );
+
+    // And it really is a no-op against live state.
+    let r = redeem_ix(&position, &asset.pubkey(), &dep.pubkey(),
+                      &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
+    send(&mut e.svm, &[r], &dep, &[]).expect("redeem first");
+    let asset_before = e.svm.get_account(&asset.pubkey()).unwrap();
+    let pos_before = read_position(&e.svm, &position);
+
+    send(&mut e.svm, &[finalize_nft_ix(&position, &cranker.pubkey())], &cranker, &[])
+        .expect("finalize");
+
+    assert_eq!(e.svm.get_account(&asset.pubkey()).unwrap().data, asset_before.data);
+    assert_eq!(read_position(&e.svm, &position).stored_status, pos_before.stored_status);
+    assert_eq!(read_position(&e.svm, &position).amount_received, pos_before.amount_received);
+    println!("A25 finalize_nft: 2 accounts, none writable, no asset, no Core program");
+}
+
+/// **Requirement: repeated finalization is safe.**
+///
+/// It must be landable any number of times, by different callers, with no
+/// cumulative effect — because a permissionless instruction will be retried,
+/// and because a crank that cannot be retried is a crank that strands things.
+#[test]
+fn a26_repeated_finalization_by_different_callers_is_safe() {
+    let mut e = env(1_000_000);
+    let (asset, position, vault) = lock(&mut e, 80_000, 0);
+    let dep = e.depositor.insecure_clone();
+
+    // Before redemption it must be REFUSED: there is nothing to finalize.
+    let early = funded(&mut e.svm, 10 * SOL);
+    let err = send(&mut e.svm, &[finalize_nft_ix(&position, &early.pubkey())], &early, &[])
+        .expect_err("finalize_nft before redemption must be refused");
+    println!("A26 finalize before redemption refused: {err}");
+
+    let r = redeem_ix(&position, &asset.pubkey(), &dep.pubkey(),
+                      &e.mint.pubkey(), &vault, &e.depositor_ata, &e.token, 0);
+    send(&mut e.svm, &[r], &dep, &[]).expect("redeem");
+
+    let asset_before = e.svm.get_account(&asset.pubkey()).unwrap();
+    let ata_before = token_amount(&e.svm, &e.depositor_ata);
+
+    // Ten landings, by five different callers, two each.
+    for round in 1..=5 {
+        let caller = funded(&mut e.svm, 10 * SOL);
+        for attempt in 1..=2 {
+            send(&mut e.svm, &[finalize_nft_ix(&position, &caller.pubkey())], &caller, &[])
+                .unwrap_or_else(|err| panic!(
+                    "round {round} attempt {attempt}: repeated finalization must be \
+                     safe and must not start failing, got {err}"
+                ));
+        }
+    }
+
+    assert_eq!(e.svm.get_account(&asset.pubkey()).unwrap().data, asset_before.data,
+               "ten finalizations changed the asset");
+    assert_eq!(token_amount(&e.svm, &e.depositor_ata), ata_before,
+               "ten finalizations moved tokens");
+    assert_eq!(token_amount(&e.svm, &vault), 0, "and the vault stayed empty");
+    assert_eq!(read_position(&e.svm, &position).stored_status, Position::REDEEMED);
+    println!("A26 ten finalizations by five callers: nothing changed");
 }

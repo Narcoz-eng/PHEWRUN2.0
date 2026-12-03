@@ -120,6 +120,74 @@ pub fn funded(svm: &mut LiteSVM, lamports: u64) -> Keypair {
 }
 
 /// Send one or more instructions as a single atomic transaction.
+/// `send`, but it returns the transaction's **program logs** on success.
+///
+/// Added because a reviewer asked a fair question that the old helper could not
+/// answer: *which program emitted this error, and was a Phew Run instruction
+/// invoked at all?* `send` discarded the metadata, so a test could assert an
+/// error code without being able to attribute it. These logs make the
+/// attribution checkable rather than asserted.
+pub fn send_logged(
+    svm: &mut LiteSVM,
+    ixs: &[Instruction],
+    payer: &Keypair,
+    extra: &[&Keypair],
+) -> Result<Vec<String>, String> {
+    let mut signers: Vec<&Keypair> = vec![payer];
+    signers.extend_from_slice(extra);
+    svm.expire_blockhash();
+    let tx = Transaction::new_signed_with_payer(
+        ixs,
+        Some(&payer.pubkey()),
+        &signers,
+        svm.latest_blockhash(),
+    );
+    match svm.send_transaction(tx) {
+        Ok(meta) => Ok(meta.logs),
+        Err(e) => Err(format!("{:?} | logs: {:?}", e.err, e.meta.logs)),
+    }
+}
+
+/// A real `TransferV1`, returning the logs so a test can prove the transaction
+/// contained **only** mpl-core and no Phew Run instruction.
+pub fn transfer_asset_logged(
+    svm: &mut LiteSVM,
+    payer: &Keypair,
+    asset: &Address,
+    collection: &Address,
+    current_owner: &Keypair,
+    new_owner: &Address,
+) -> Result<Vec<String>, String> {
+    let core = addr(CORE_ID);
+    let ix = Instruction {
+        program_id: core,
+        accounts: vec![
+            AccountMeta::new(*asset, false),
+            AccountMeta::new_readonly(*collection, false),
+            AccountMeta::new(payer.pubkey(), true),
+            AccountMeta::new_readonly(current_owner.pubkey(), true),
+            AccountMeta::new_readonly(*new_owner, false),
+            AccountMeta::new_readonly(addr(SYSTEM_ID), false),
+            AccountMeta::new_readonly(core, false),
+        ],
+        data: vec![14u8, 0],
+    };
+    // Load-bearing for the evidence: the transaction has exactly ONE
+    // instruction and its program is mpl-core. No Phew Run instruction, no
+    // hook, nothing of ours in the account list.
+    assert_eq!(ix.program_id, core, "a sale must be a plain mpl-core TransferV1");
+    assert!(
+        !ix.accounts.iter().any(|m| m.pubkey == lock_id()),
+        "the Phew Run program must not appear in a sale's account list"
+    );
+    let extra: Vec<&Keypair> = if current_owner.pubkey() == payer.pubkey() {
+        vec![]
+    } else {
+        vec![current_owner]
+    };
+    send_logged(svm, &[ix], payer, &extra)
+}
+
 pub fn send(
     svm: &mut LiteSVM,
     ixs: &[Instruction],
@@ -463,6 +531,24 @@ fn key_at(d: &[u8], off: usize) -> Address {
 
 /// Decode `LockPosition` from raw account data (8-byte Anchor discriminator
 /// first). Field offsets follow the struct declaration order in state.rs.
+/// `finalize_nft` — **two accounts only**: `position` (readonly) and `cranker`
+/// (signer).
+///
+/// The account list IS the security property (owner decision, 2026-12-03).
+/// There is no asset account and no Core program account, so this instruction
+/// cannot CPI to mpl-core and therefore cannot burn, transfer or modify the
+/// NFT. Destruction is not forbidden by a check; it has no route.
+pub fn finalize_nft_ix(position: &Address, cranker: &Address) -> Instruction {
+    Instruction {
+        program_id: lock_id(),
+        accounts: vec![
+            AccountMeta::new_readonly(*position, false),
+            AccountMeta::new_readonly(*cranker, true),
+        ],
+        data: disc("finalize_nft").to_vec(),
+    }
+}
+
 pub fn read_position(svm: &LiteSVM, position: &Address) -> Position {
     let a = svm.get_account(position).expect("position must exist");
     assert_eq!(a.owner, lock_id(), "position must be owned by phew_lock");

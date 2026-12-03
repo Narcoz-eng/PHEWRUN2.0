@@ -329,7 +329,12 @@ pub mod phew_lock {
         {
             let p = &mut ctx.accounts.position;
             p.stored_status = StoredStatus::Redeemed;
-            p.disposition = Some(disposition);
+            // OWNER DECISION 2026-12-03: never record a destructive
+            // preference. The argument is accepted for wire compatibility and
+            // deliberately ignored; a previous owner's stored choice must
+            // never be able to authorise destroying a later owner's asset.
+            let _ = disposition;
+            p.disposition = Some(Disposition::Keep);
             p.redeemed_ts = now;
             p.redeemed_amount = amount;
         }
@@ -364,9 +369,28 @@ pub mod phew_lock {
         Ok(())
     }
 
-    /// Apply the disposition recorded at redemption. Permissionless and
-    /// idempotent: the user, our crank, or any third party may land it, and it
-    /// can fail and be retried forever without financial consequence.
+    /// Signal that a redeemed position's collectible may be re-presented.
+    ///
+    /// **This instruction can never destroy, transfer or modify the asset, and
+    /// that is structural rather than checked.** Its account list is
+    /// `position` (readonly) and `cranker` (signer): it holds **no asset
+    /// account and no Core program account**, so it cannot CPI to mpl-core at
+    /// all. There is no route to `BurnV1` or `TransferV1` to forbid.
+    ///
+    /// **Do not add the asset or the Core program to `FinalizeNft`.** Doing so
+    /// would reintroduce the design the owner rejected on 2026-12-03, in which
+    /// a permissionless caller could burn a *current* owner's NFT on a
+    /// *previous* owner's recorded preference. See `Disposition`.
+    ///
+    /// Permissionless and idempotent: the user, our crank, or any third party
+    /// may land it, any number of times, and it can fail and be retried
+    /// forever without financial consequence. That is safe precisely because
+    /// the remaining operation is a no-op plus an event.
+    ///
+    /// Any cosmetic attribute update (`status: ACTIVE -> REDEEMED`) belongs in
+    /// a SEPARATE instruction that takes the asset and the Core program and
+    /// signs as the collection update authority. It is not implemented (O-15),
+    /// and it must be non-destructive when it is.
     pub fn finalize_nft(ctx: Context<FinalizeNft>) -> Result<()> {
         let p = &ctx.accounts.position;
         require!(p.is_redeemed(), PhewError::BadState);
@@ -376,6 +400,9 @@ pub mod phew_lock {
         emit!(NftFinalized {
             position: p.key(),
             asset: p.asset,
+            // `Keep` for anything redeemed from 2026-12-03 onward. Older
+            // positions may still report `Burn`; it is inert, and no consumer
+            // may act on it to destroy an asset.
             disposition: p.disposition.ok_or(PhewError::BadState)?,
         });
         Ok(())
