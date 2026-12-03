@@ -28,7 +28,8 @@ superseded figure can be mistaken for a retracted one:
 | **427** | measured 2026-12-02, after run #18 | ⚠️ **superseded.** Before the 8 residual-finding tests (`0010`) |
 | **435** | measured 2026-12-02 | ⚠️ **superseded.** Before `a21` (owner requirement I16) |
 | **436** | measured 2026-12-03, earlier | ⚠️ **superseded.** Before a22–a26 (owner decisions 2 and 1) |
-| **441** | test-runner tests, measured 2026-12-03 | ✅ **canonical** |
+| **441** | measured 2026-12-03 | ⚠️ **superseded.** Before the burn probes and the burn-detection fix |
+| **453** | test-runner tests, measured 2026-12-03 | ✅ **canonical** |
 
 A superseded figure was true of a smaller codebase; a retracted figure was
 never true. Both are listed because a reader who finds **396** in an older
@@ -47,7 +48,7 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 
 | Suite | Runner | tests | pass | fail | skipped | todo |
 |---|---|---:|---:|---:|---:|---:|
-| backend unit (`npm test`) | `node:test` | 183 | 183 | 0 | 0 | 0 |
+| backend unit (`npm test`) | `node:test` | **187** | 187 | 0 | 0 | 0 |
 | database invariants (`test:db`) | `node:test` | 18 | 18 | 0 | 0 | 0 |
 | auth end-to-end (`test:auth`) | `node:test` | 29 | 29 | 0 | 0 | 0 |
 | runtime role escape (`test:role`) | `node:test` | 13 | 13 | 0 | 0 | 0 |
@@ -55,13 +56,13 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 | reconciliation vs Postgres (`test:reconcile`) | `node:test` | 13 | 13 | 0 | 0 | 0 |
 | **S1-3 findings vs Postgres** (`test:findings`) | `node:test` | 28 | 28 | 0 | 0 | 0 |
 | **RES-4 + RES-1/3/6 escalation & residuals vs Postgres** (`test:escalation`) | `node:test` | **34** | 34 | 0 | 0 | 0 |
-| **subtotal, node:test** | | **341** | **341** | **0** | **0** | **0** |
-| LiteSVM integration, 9 binaries (1.2) | `cargo test` | **90** | 90 | 0 | 0 | 0 |
+| **subtotal, node:test** | | **345** | **345** | **0** | **0** | **0** |
+| LiteSVM integration, **10** binaries (1.2) | `cargo test` | **98** | 98 | 0 | 0 | 0 |
 | validator harness unit (`cargo test --lib`) | `cargo test` | **10** | 10 | 0 | 0 | 0 |
-| **TOTAL LOCAL** | | **441** | **441** | **0** | **0** | **0** |
+| **TOTAL LOCAL** | | **453** | **453** | **0** | **0** | **0** |
 
-Arithmetic, shown: `183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`; then
-`341 + 90 + 10 = 441`.
+Arithmetic, shown: `187 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 345`; then
+`345 + 98 + 10 = 453`.
 
 Every figure above is from a runner line in a run on **2026-12-02**, on this
 host, against a local PostgreSQL 17.6 with migrations `0000`-`0009` applied.
@@ -99,6 +100,7 @@ the correct reason, and the buyer is paid nothing.
 |---|---:|
 | `coreplugins.rs` — **R1**, plugin-bearing Core assets | **21** |
 | `adversarial.rs` | **21** |
+| `burnprobe.rs` — **Phase 1 burn measurements**, no production code | **8** |
 | `token2022.rs` | 13 |
 | `protocol.rs` | 9 |
 | `concurrent.rs` | 8 |
@@ -106,7 +108,7 @@ the correct reason, and the buyer is paid nothing.
 | `freeze.rs` | 5 |
 | `lifecycle.rs` | 5 |
 | `smoke.rs` | 1 |
-| **total** | **90** |
+| **total** | **98** |
 
 Plus **2 empty harnesses** (the crate's `lib` unittest target and its
 doc-tests), each reporting `running 0 tests`. **Correctly excluded** from the
@@ -170,12 +172,12 @@ accounting step now requires the binary **by name** and a total of >= 63.
 
 | | |
 |---|---|
-| Local tests, executed | **441** |
+| Local tests, executed | **453** |
 | + CI-only tests executed in run #18 | 47 |
 | + CI-only tests **written, never executed** | **6** |
 | **Distinct tests across both environments** | **489** |
 
-`441 + 47 + 6 = 494`. **488 of 494 have executed at least once**, 0 failures,
+`453 + 47 + 6 = 506`. **500 of 506 have executed at least once**, 0 failures,
 0 skipped, 0 ignored, 0 filtered. **6 have executed nowhere.**
 
 ### 2.1 Written, compiled, executed, passed - kept apart
@@ -442,10 +444,10 @@ cd ../validator && cargo test --lib                   # 10
 
 | Category | Count | Level |
 |---|---:|---|
-| **Test-runner tests executed locally** | **441** | A |
+| **Test-runner tests executed locally** | **453** | A |
 | Test-runner tests executable in CI only, executed in run #18 | 47 | B, D, F |
 | Test-runner tests written but **never executed anywhere** | **6** | `rpc_transferability.rs`, invariant I16 |
-| **Distinct tests** | **494** | |
+| **Distinct tests** | **506** | |
 | of those, executed in CI | 472 | 11 are level A only; 6 have executed nowhere |
 | SQL assertion lines | 22 | A, B |
 | Migration-embedded verification blocks (0009 only, enumerated) | 3 | A, B |
@@ -453,14 +455,15 @@ cd ../validator && cargo test --lib                   # 10
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**441 is the official local total**, measured 2026-12-03.
+**453 is the official local total**, measured 2026-12-03.
 Superseded figures, kept so the trail is auditable: **434** retracted (not
 reconstructable), **418** superseded (folded 22 SQL assertions into the test
 total), **396** superseded (correct at the time, before RES-4 and R1-a),
 **420** superseded (before the 2 catalog tests and the 3 encoding tests),
 **425** superseded (before the 2 adversarial tests the invariant register
 exposed), **427** superseded (before the 8 residual-finding tests), **435**
-superseded (before `a21`), **436** superseded (before a22-a26).
+superseded (before `a21`), **436** superseded (before a22-a26), **441**
+superseded (before the burn probes).
 
 **483 of 489 distinct tests have executed, with 0 failures.** The 13 R1-a
 tests that had executed nowhere ran in run #18: 13 passed, 0 failed, 0 ignored,

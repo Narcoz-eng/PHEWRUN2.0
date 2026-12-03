@@ -443,6 +443,83 @@ procedures per signer. Each signer must have a tested recovery path, and
 
 ---
 
+## 8a. D2 sign-off sheet — the ten items, and what the burn delegate changes
+
+Added 2026-12-03, because **Design B's activation is gated on this document
+being signed**. Design B gives the `config` PDA a `PermanentBurnDelegate` on
+every position NFT minted after it ships, which converts the upgrade authority
+into a burn authority. Threat model:
+[`burn-delegate-threat-model.md`](burn-delegate-threat-model.md).
+
+Each item below states the recommendation, and — separately — whether the burn
+delegate changes it. Most it does not; the ones it does are marked.
+
+| # | Item | Recommendation | Changed by the burn delegate? |
+|---|---|---|---|
+| 1 | **Multisig threshold and signers** | **3-of-5**, Squads. Five distinct humans, five distinct hardware wallets, no two in one household or one jurisdiction. No signer may also hold a backend credential. | **Yes — it raises the stakes.** 3-of-5 was recommended against fund theft; it now also governs the power to strand principal. The threshold does not need to change, but the *custody diligence* does: see item 8. |
+| 2 | **Timelock duration** | **72 hours** at launch. Long enough for a weekend, short enough to ship a security fix inside one incident window. | **No**, but see item 4: the burn power makes the "ship a fix fast" pressure higher, and 72h must not be shortened to relieve it. |
+| 3 | **Upgrade proposal and approval procedure** | Written proposal → published diff and reproducible artifact hash → `scripts/check-artifact.sh` green on the exact commit → CI green on that exact SHA → 2 signer reviews → multisig queue → 72h → execute. | **Yes.** Any upgrade touching `redeem`, `create_token_lock`, the `config` PDA seeds, or the `CreateV2` plugin list is **burn-power-relevant** and needs an explicit line in the proposal saying so, plus a third reviewer. |
+| 4 | **Emergency security response** | Within the timelock: pause creation (`set_creation_paused`, which **cannot** affect redemption — `a17`, `a13`), publish, queue the fix. The timelock is never bypassed. | **Yes, and the honest consequence:** there is **no** emergency response to a burned-NFT lockout. It is irreversible and unrecoverable by design (**I10** forbids an admin path to principal). Prevention and detection are the entire mitigation. |
+| 5 | **Key rotation and signer compromise** | §8 of this document, unchanged. Below threshold: rotate the one signer. At or above threshold: assume total compromise. | **No.** A stolen signer key cannot burn anything — **no key can sign for a PDA.** This is the one place the PDA genuinely helps. |
+| 6 | **Upgrade audit trail** | Every executed upgrade recorded with: proposal, diff, artifact SHA-256 before and after, CI run id, the exact tested commit, signer set, queue and execution timestamps. Published, not internal. | **Yes.** The record must also state, per upgrade, whether burn power was affected, so a future reader can tell which release first held it. |
+| 7 | **Program immutability trade-offs** | Not before an external audit (level **G**, which does not exist). §3 Option D. | **Yes, and it cuts both ways.** Immutability would permanently remove the upgrade-authority burn risk — and permanently freeze any `redeem` bug, leaving every position unredeemable and unfixable. **Do not use immutability as a substitute for D2.** |
+| 8 | **Upgrade authority custody** | Squads multisig; hardware wallets only; no key on any machine that touches production infrastructure; documented recovery for each signer. | **Yes.** Custody diligence must be completed **before** Design B activates, not alongside it. This is the item that gates the release. |
+| 9 | **`PermanentBurnDelegate` authority custody** | **It has no custodian, and that is the design.** The delegate's authority is `PluginAuthority::UpdateAuthority` → the collection → the `config` PDA. **No private key exists that can sign for it.** It is exercisable only by program code, only via `invoke_signed`, and only inside the validated redemption flow. Therefore: no backend service, no administrator, no API key and no individual operator can possess it — as the mandate requires. **The real custodian is the upgrade authority, because it controls the code.** | **This item exists because of it.** |
+| 10 | **Preventing a single operator from exercising destructive power** | Four independent layers, three of which exist today: **(a)** no key can sign for the PDA (item 9); **(b)** `redeem` requires the asset owner's own signature and takes no admin account — measured by `a13`, `a17`, `t_redeem_account_list_contains_no_admin_gate`; **(c)** no permissionless or administrator burn path exists — `finalize_nft` holds no asset and no Core program, measured by `a24`, `a25`, `a26`; **(d)** changing any of that requires an upgrade, which requires 3 of 5 signers and 72 hours. | **Yes — (d) becomes load-bearing.** Layers (a)–(c) are properties of the shipped binary; only (d) stops the binary being replaced. |
+
+### What signing this authorises, stated without ambiguity
+
+1. The upgrade-authority configuration in §4 (Squads 3-of-5, 72-hour timelock),
+   with custody diligence completed before the release.
+2. **Design B's activation**: `create_token_lock` attaches a
+   `PermanentBurnDelegate` at mint with authority `UpdateAuthority`, and
+   `redeem` uses it to burn the asset atomically with the payout.
+
+### What signing this does NOT authorise
+
+* Generating or replacing any key.
+* Changing the program ID (**F-10** is still an open blocker).
+* Deploying anywhere, including devnet.
+* Approving any artifact hash — that is a separate approval, and the current
+  candidate `54084ac6…` is **still unapproved**.
+* Pushing or merging anything.
+
+### Two conditions I am asking you to attach to the approval
+
+**(i) The delegate and the atomic burn must ship in the same release.**
+Attaching the delegate first would create a window in which the protocol holds
+destructive power over holders' NFTs and gains nothing from it. Threat model
+§7, last row.
+
+**(ii) `r1_18` must be corrected in the same commit as the program change.**
+It currently asserts that nobody can attach a `PermanentBurnDelegate`. After
+Design B that is true only *after creation*. Leaving a test asserting the old
+conclusion would be worse than either outcome. Threat model §8 has the
+corrected wording, and `r1_16`, `r1_17` and `r1_19` are unaffected — **no party
+can move or freeze a holder's position NFT.**
+
+```
+D2 - UPGRADE AUTHORITY POLICY, AND DESIGN B ACTIVATION
+
+  [ ] APPROVED as written: Squads 3-of-5, 72-hour timelock, custody
+      diligence completed before release, AND Design B activated under
+      conditions (i) and (ii) above.
+
+  [ ] APPROVED with changes: ______________________________________
+
+  [ ] POLICY APPROVED, DESIGN B WITHHELD -> the upgrade configuration
+      stands; the burn delegate is not attached and the mandatory atomic
+      burn is not implemented.
+
+  [ ] DECLINED
+
+  Authorised by: ____________________   Date: __________
+```
+
+**Nothing in Phases 3-10 of the burn mandate proceeds until this is signed.**
+
+---
+
 ## 9. What is decided, and what is not
 
 **Analysed and recommended here (not yet applied):**

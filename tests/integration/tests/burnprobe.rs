@@ -498,3 +498,77 @@ fn p7_a_mint_time_permanent_burn_delegate_versus_a_holder_freeze() {
         );
     }
 }
+
+/// **P8 — the marginal harm Design B creates: does burning an UNREDEEMED
+/// position's NFT strand its principal?**
+///
+/// This is the question the D2 threat model turns on. Design B gives the
+/// `config` PDA a `PermanentBurnDelegate` on every position NFT from mint. A
+/// malicious or compromised **upgrade authority** can replace the program, and
+/// the replacement can `invoke_signed` as that PDA — so it inherits the burn
+/// power. The question is what the worst use of it is.
+///
+/// `redeem` loads the asset as `Account<'info, BaseAssetV1>`, which requires a
+/// well-formed Core asset. `P1` measured that a burned account is truncated to
+/// a single zero byte. If that cannot deserialise, then **burning an active
+/// position's NFT permanently strands its principal** — the vault stays full,
+/// the position stays ACTIVE, and no credential exists that can ever redeem
+/// it.
+///
+/// That would be a permanent-fund-loss path which Design A does **not**
+/// create, and it has to be priced into D2 rather than discovered later.
+#[test]
+fn p8_burning_an_active_positions_nft_strands_its_principal() {
+    let mut w = world(1_000_000);
+    let (asset, position, vault) = lock(&mut w, 300_000, 0); // matured, redeemable
+    let dep = w.depositor.insecure_clone();
+    let coll = w.collection.pubkey();
+
+    // Baseline: this position IS redeemable right now.
+    assert_eq!(token_amount(&w.svm, &vault), 300_000);
+    assert_eq!(read_position(&w.svm, &position).stored_status, Position::ACTIVE);
+
+    // The owner burns their own NFT *without* redeeming. Under Design A this is
+    // the only way to reach this state and it needs the owner's own signature;
+    // under Design B a compromised upgrade authority could do it to anybody.
+    send(
+        &mut w.svm,
+        &[burn_asset_ix(&asset.pubkey(), Some(&coll), &dep.pubkey(), Some(&dep.pubkey()))],
+        &dep, &[],
+    )
+    .expect("the owner can burn their own un-redeemed NFT today");
+
+    // Now try to redeem. The principal is still in the vault and the position
+    // is still ACTIVE, so the money is there - the question is whether any
+    // transaction can still reach it.
+    let ix = redeem_ix(&position, &asset.pubkey(), &dep.pubkey(),
+                       &w.mint.pubkey(), &vault, &w.depositor_ata, &w.token, 0);
+    let r = send(&mut w.svm, &[ix], &dep, &[]);
+
+    println!("P8 redeem after the NFT was burned: {:?}",
+             r.as_ref().map(|_| "OK").map_err(|e| e.as_str()));
+    println!("P8 vault still holds: {}  position status: {}",
+             token_amount(&w.svm, &vault),
+             read_position(&w.svm, &position).stored_status);
+
+    if r.is_err() {
+        assert_eq!(token_amount(&w.svm, &vault), 300_000,
+                   "the principal is still in the vault");
+        assert_eq!(read_position(&w.svm, &position).stored_status, Position::ACTIVE,
+                   "and the position still claims to be active");
+        println!(
+            "P8 RESULT: *** BURNING AN ACTIVE POSITION'S NFT PERMANENTLY STRANDS \
+             ITS PRINCIPAL. *** 300000 base units sit in the vault, the position \
+             reads ACTIVE, and no credential exists that can redeem it. Under \
+             Design B the upgrade authority inherits the power to do this to ANY \
+             position NFT without its owner's consent. This must be priced into \
+             D2."
+        );
+    } else {
+        println!(
+            "P8 RESULT: redemption still succeeded after the burn, so burning an \
+             NFT does not strand principal. Design B's marginal harm is smaller \
+             than feared."
+        );
+    }
+}

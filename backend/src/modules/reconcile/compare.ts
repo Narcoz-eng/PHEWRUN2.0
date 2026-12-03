@@ -116,8 +116,19 @@ export function comparePosition(
   out.push(...compareVault(chain));
 
   // ── 3. NFT existence ────────────────────────────────────────────────────
-  // An ACTIVE position whose asset account is gone means the only credential
-  // able to redeem it has been destroyed. Nothing in the database can fix that.
+  // An ACTIVE position whose asset no longer exists means the only credential
+  // able to redeem it has been destroyed. Nothing in the database can fix that,
+  // and the principal is stranded: measured in `burnprobe.rs` (`p8`), the vault
+  // still held 300,000, the position still read ACTIVE, and `redeem` failed with
+  // `BorshIoError` because `Account<BaseAssetV1>` cannot load a burned account.
+  // There is no recovery path.
+  //
+  // This branch was previously unreachable for a real burn. It keys off
+  // `assetOwner === null`, which only happened when the account was ABSENT, and
+  // mpl-core 0.12.1 does not close a burned account - it truncates it to one
+  // zero byte. `decodeAssetOwnerOrBurned` now maps that measured shape to
+  // `null`, so a burn reaches this CRITICAL finding instead of being filed as
+  // UNDECODABLE/HIGH.
   if (chain.storedStatus === 'ACTIVE' && chain.assetOwner === null) {
     out.push({
       ...base,
@@ -125,7 +136,10 @@ export function comparePosition(
       severity: 'CRITICAL',
       action: 'ALERT_ONLY',
       field: 'assetOwner',
-      detail: 'ACTIVE position whose Core asset account no longer exists',
+      detail:
+        'ACTIVE position whose Core asset no longer exists (burned or closed). ' +
+        'The only credential able to redeem this position has been destroyed ' +
+        'and the principal is unreachable. Not repairable from the database.',
     });
   }
 

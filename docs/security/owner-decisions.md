@@ -10,7 +10,7 @@ Date: 2026-12-02 · HEAD `98415d8` on `security/closure-phase`
 | # | Decision | Document | Blocks |
 |---|---|---|---|
 | **D1** | Program identity | [`program-identity-decision.md`](program-identity-decision.md) | all deployment, the external audit, loader-deployment evidence |
-| **D2** | Upgrade authority | [`upgrade-authority-policy.md`](upgrade-authority-policy.md) | mainnet |
+| **D2** | Upgrade authority | [`upgrade-authority-policy.md`](upgrade-authority-policy.md) §8a | mainnet **and now also the mandatory-atomic-burn mandate** — Design B's activation is gated on D2 being signed |
 | **D3** | Transfer-fee token policy | [`token-2022-policy.md`](token-2022-policy.md) | immutability (`--final` closes the door permanently) |
 | **D4** | Two risk acceptances (R13, O-9) | §4 below | nothing technically; they are currently **unowned** |
 | **D5** | **Third-party disclosure of R25 to Metaplex** | [`r25-upstream-report.md`](r25-upstream-report.md) | the report is prepared and **not sent**. Nothing technical is blocked |
@@ -18,6 +18,15 @@ Date: 2026-12-02 · HEAD `98415d8` on `security/closure-phase`
 **D1 and D2 are coupled** and should be signed together: the deploy and the
 upgrade-authority handover must happen in one session, or the protocol runs on
 a single EOA holding real funds for however long the gap lasts.
+
+**D2 now also gates the burn mandate.** The owner conditionally approved
+Design B — a mint-time `PermanentBurnDelegate` — on 2026-12-03, because the
+measured mpl-core behaviour showed the alternative lets a marketplace
+permanently block a withdrawal. Design B converts the **upgrade authority**
+into a burn authority, so its activation is conditional on D2. The sign-off
+sheet is [`upgrade-authority-policy.md`](upgrade-authority-policy.md) §8a and
+the threat model is
+[`burn-delegate-threat-model.md`](burn-delegate-threat-model.md).
 
 ---
 

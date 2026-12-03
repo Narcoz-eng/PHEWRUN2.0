@@ -49,7 +49,7 @@ tests, 0 failures). Validator evidence from run #18 describes `ad9ffb02…`.
 
 | | Level | State |
 |---|---|---|
-| **A** | Windows local execution | ✅ **441** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
+| **A** | Windows local execution | ✅ **453** test-runner tests (see [`test-inventory.md`](test-inventory.md)) |
 | **B** | Linux CI execution | ✅ **all 6 jobs green at `9390035`** (run **#18**, id 46949977675). Also green at `bd76d27` (#14) and `47991b7` (#15). The two held commits are docs-only and provably identical in every executable path — see 2.2 |
 | **C** | LiteSVM — real mpl-core binary, **in-process SVM, not a validator** | ✅ 82 tests, 9 binaries |
 | **D** | **Genesis preload** (`--bpf-program`) | ✅ account exists, executable, bytes identical to the hash-gated artifact — **at the OLD hash. See the artifact notice below.** |
@@ -70,7 +70,7 @@ for.**
 
 | Suite | Count | A (local) | B (Linux CI) |
 |---|---|---|---|
-| backend unit (domain, ingest, auth, reconciliation core, **S1-3 findings**) | **183** | ✅ | ✅ at `c8a670f` |
+| backend unit (domain, ingest, auth, reconciliation core, **S1-3 findings**) | **187** | ✅ | ✅ at `c8a670f` for 183 |
 | database invariants | 18 | ✅ | ✅ |
 | auth end-to-end | 29 | ✅ | ✅ |
 | runtime role escape | 13 | ✅ | ✅ |
@@ -78,11 +78,11 @@ for.**
 | reconciliation vs real Postgres | 13 | ✅ | ✅ |
 | **S1-3 finding lifecycle vs real Postgres** | **28** | ✅ | ✅ at `c8a670f` |
 | **escalation + residual findings vs real Postgres**, as the real non-superuser roles | **34** | ✅ | ✅ **run #18** for 26; the 8 RES-1/3/6 tests not yet in CI |
-| LiteSVM integration, **9 binaries** incl. **R1 coreplugins 21** | **90** | ✅ | ✅ at `c8a670f` for 82; a19–a26 not yet in CI |
+| LiteSVM integration, **10 binaries** incl. **R1 coreplugins 21** and **burnprobe 8** | **98** | ✅ | ✅ at `c8a670f` for 82; a19–a26 and burnprobe not yet in CI |
 | validator harness unit | **10** | ✅ | ✅ **run #18**, 10 passed |
-| **Total executed locally (test-runner tests)** | **441** | **0 failures** | |
+| **Total executed locally (test-runner tests)** | **453** | **0 failures** | |
 
-`183 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 341`, then `341 + 90 + 10 = 441`.
+`187 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 345`, then `345 + 98 + 10 = 453`.
 Measured 2026-12-02 against a local PostgreSQL 17.6 with migrations
 `0000`–`0009` applied.
 

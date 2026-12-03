@@ -13,7 +13,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { compareOwnership, comparePosition, planRepairs, reconcile, worstSeverity } from './compare.ts';
-import { decodeLockPosition, toBase58 } from './decode.ts';
+import {
+  decodeAssetOwnerOrBurned,
+  decodeLockPosition,
+  isBurnedAssetAccount,
+  toBase58,
+} from './decode.ts';
 import { runReconciliation, type ChainReader, type IndexStore } from './service.ts';
 import {
   CUSTODY_CODES,
@@ -838,3 +843,74 @@ function encodeAsset(owner: string): Uint8Array {
   buf.set(bytesOf(owner), 1);
   return buf;
 }
+
+// ════════════════════════════════════════════════════════════════════════════
+// A burned Core asset must reach the CRITICAL finding, not be filed as
+// UNDECODABLE.
+//
+// mpl-core 0.12.1 does NOT close a burned asset's account. Measured in
+// `tests/integration/tests/burnprobe.rs` (`p1`): the account survives,
+// truncated to one zero byte, still owned by mpl-core, lamports retained.
+//
+// The comparator's NFT-existence branch keys off `assetOwner === null`, which
+// was only ever produced when the account was ABSENT. So that branch was
+// unreachable for a real burn, and a burn was reported as UNDECODABLE
+// (severity HIGH, "not a Core asset: 1 bytes") rather than as
+// CHAIN_SELF_INCONSISTENT (severity CRITICAL, principal unreachable).
+//
+// This detection is the primary mitigation for the stranding risk that Design
+// B's PermanentBurnDelegate would create, so it has to actually work.
+// ════════════════════════════════════════════════════════════════════════════
+describe('a burned asset is recognised as burned, not as undecodable', () => {
+  it('maps the measured burned shape to a null owner', () => {
+    // Exactly what the chain holds after BurnV1: one zero byte.
+    assert.equal(decodeAssetOwnerOrBurned(new Uint8Array([0])), null);
+    assert.equal(isBurnedAssetAccount(new Uint8Array([0])), true);
+    // A zeroed but longer stub is the same situation.
+    assert.equal(decodeAssetOwnerOrBurned(new Uint8Array(16)), null);
+  });
+
+  it('still throws for a short account that is NOT all zero', () => {
+    // Deliberately narrow. A truncated account with real bytes in it is not a
+    // burn, it is something unexplained, and it must stay UNDECODABLE rather
+    // than be quietly reclassified as an expected state.
+    const odd = new Uint8Array(16);
+    odd[3] = 7;
+    assert.equal(isBurnedAssetAccount(odd), false);
+    assert.throws(() => decodeAssetOwnerOrBurned(odd), /not a Core asset: 16 bytes/);
+  });
+
+  it('leaves a well-formed asset account decoding normally', () => {
+    const data = new Uint8Array(33);
+    data[0] = 1; // Key::AssetV1
+    data[1] = 9; // first byte of the owner
+    const owner = decodeAssetOwnerOrBurned(data);
+    assert.ok(typeof owner === 'string' && owner.length > 0);
+    assert.equal(isBurnedAssetAccount(data), false);
+  });
+
+  it('an ACTIVE position whose asset was burned is CRITICAL and unrepairable', () => {
+    const c = chainActive({ assetOwner: null });
+    const ds = comparePosition(c, null);
+    const d = ds.find((x) => x.code === 'CHAIN_SELF_INCONSISTENT' && x.field === 'assetOwner');
+    assert.ok(d, 'a burned asset on an ACTIVE position must be reported');
+    assert.equal(d!.severity, 'CRITICAL', 'the principal is unreachable; this is not HIGH');
+    assert.equal(d!.action, 'ALERT_ONLY', 'nothing in the database can fix a burned NFT');
+    assert.match(d!.detail!, /no longer exists/);
+    assert.match(d!.detail!, /unreachable/);
+
+    // And no repair is planned for it.
+    //
+    // Worth stating because my first version of this assertion was wrong:
+    // `planRepairs` THROWS only when a repair would touch a financial field.
+    // For an ALERT_ONLY finding it plans nothing at all, which is the right
+    // outcome here - there is no database edit that could bring a burned NFT
+    // back, so the repair planner should stay silent and the pager should not.
+    const repairs = planRepairs([c], new Map(), [d!]);
+    assert.deepEqual(
+      repairs.filter((r) => r.positionPda === c.positionPda),
+      [],
+      'a burned-asset finding must produce no repair: nothing in the database can fix it',
+    );
+  });
+});

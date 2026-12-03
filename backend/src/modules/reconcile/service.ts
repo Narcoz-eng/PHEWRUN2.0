@@ -29,7 +29,11 @@
  */
 
 import { reconcile, worstSeverity } from './compare.ts';
-import { decodeAssetOwner, decodeLockPosition, decodeTokenAmount } from './decode.ts';
+import {
+  decodeAssetOwnerOrBurned,
+  decodeLockPosition,
+  decodeTokenAmount,
+} from './decode.ts';
 import {
   DEFAULT_OPTIONS,
   type ChainPosition,
@@ -132,7 +136,12 @@ export async function snapshotPosition(
     originalDepositor: p.originalDepositor,
     vaultAta,
     vaultBalance: vaultData === null ? null : decodeTokenAmount(vaultData),
-    assetOwner: assetData === null ? null : decodeAssetOwner(assetData),
+    // `null` covers BOTH ways an asset can be absent: the account was never
+    // there, and the account is present but holds the measured burned shape.
+    // A burn does not close the account, so without the second case a burned
+    // asset was reported as UNDECODABLE/HIGH rather than
+    // CHAIN_SELF_INCONSISTENT/CRITICAL. See decode.ts.
+    assetOwner: assetData === null ? null : decodeAssetOwnerOrBurned(assetData),
     observedSlot,
   };
 }

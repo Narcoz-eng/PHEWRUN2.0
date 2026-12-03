@@ -179,6 +179,47 @@ export function decodeAssetOwner(data: Uint8Array): string {
 }
 
 /**
+ * Does this account hold the measured shape of a **burned** Core asset?
+ *
+ * mpl-core 0.12.1 does **not** close a burned asset's account. Measured in
+ * `tests/integration/tests/burnprobe.rs` (`p1`):
+ *
+ * ```
+ * post-burn account: len=1  lamports=2155320
+ *                    owner=CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d
+ *                    non-zero bytes=0  first8=[0]
+ * ```
+ *
+ * The account persists, truncated and zeroed. That matters because the
+ * comparator's "the asset is gone" branch keys off `assetOwner === null`, and
+ * `null` was only ever produced when the account was **absent** — which a real
+ * burn never produces. Without this, a burn was reported as `UNDECODABLE`
+ * (severity HIGH, "not a Core asset: 1 bytes") instead of
+ * `CHAIN_SELF_INCONSISTENT` (severity CRITICAL, "this position's only
+ * redemption credential has been destroyed").
+ *
+ * Deliberately narrow: present, too short to be an asset, **and entirely
+ * zero**. A short account with non-zero bytes is not a burn, it is something
+ * unexplained, and that must stay `UNDECODABLE` rather than being quietly
+ * reclassified as an expected state.
+ */
+export function isBurnedAssetAccount(data: Uint8Array): boolean {
+  return data.length < 33 && data.every((b) => b === 0);
+}
+
+/**
+ * `decodeAssetOwner`, but returning `null` for the measured burned shape
+ * instead of throwing.
+ *
+ * `null` means "there is no owner because the asset no longer exists", which
+ * is exactly what the comparator's NFT-existence check is looking for.
+ */
+export function decodeAssetOwnerOrBurned(data: Uint8Array): string | null {
+  if (isBurnedAssetAccount(data)) return null;
+  return decodeAssetOwner(data);
+}
+
+/**
  * The 8-byte Anchor discriminator for an account type:
  * sha256("account:<Name>")[..8]. Used as the `memcmp` filter in
  * `getProgramAccounts` so the sweep reads positions and not config or

@@ -70,7 +70,9 @@ jobs:
           [ "$f" -eq 0 ] || { echo "::error::backend unit failures"; exit 1; }
           # 111 domain/ingest/auth + 47 reconciliation comparison + 25 S1-3
           # finding-lifecycle tests.
-          [ "$p" -ge 183 ] || { echo "::error::expected >=183 unit tests, got $p"; exit 1; }
+          # 183, +4 for the burned-asset detection fix: a burn does not close the
+          # Core account, so the CRITICAL branch was unreachable = 187.
+          [ "$p" -ge 187 ] || { echo "::error::expected >=187 unit tests, got $p"; exit 1; }
         working-directory: backend
 
   # ── on-chain program: build + the SBF stack gate, incl. its negative test ──
@@ -166,10 +168,12 @@ jobs:
       # principle disagree, and the count was a bare total that could be met
       # while an entire suite was missing.
       #
-      # 97 tests across 10 binaries as of 2026-12-03. The tenth is
+      # 98 tests across 10 binaries as of 2026-12-03. The tenth is
       # burnprobe.rs: 7 Phase 1 measurements for the mandatory-atomic-burn
       # mandate, which change no production code and exist so mpl-core's burn
-      # rules are MEASURED against the real binary rather than assumed - the
+      # rules are MEASURED against the real binary rather than assumed (p8 also
+      # measures that burning an ACTIVE position's NFT permanently strands its
+      # principal, which is the risk D2 must price) - the
       # mpl-core crate is client-side, so they cannot be read from its source.
       #
       # 84 tests across 9 binaries as of 2026-12-02:
@@ -246,7 +250,7 @@ jobs:
           # (Phase 1 measurement for the mandatory-atomic-burn mandate; it
           # changes no production code and exists so the burn rules are
           # measured against the real mpl-core binary rather than assumed) = 97.
-          [ "$n" -ge 97 ] || { echo "::error::expected >=97 passing tests, got $n"; fail=1; }
+          [ "$n" -ge 98 ] || { echo "::error::expected >=98 passing tests, got $n"; fail=1; }
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
