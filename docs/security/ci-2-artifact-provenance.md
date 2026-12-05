@@ -186,27 +186,41 @@ production workspace - the exact defect this step exists to prevent.
 
 ### 4.05 Containment is rejected in BOTH directions (added after the second review)
 
-The first corrected version checked that the negative target was not identical
-to, and not inside, the production target. **It did not check the reverse** -
-a production target nested inside the negative target. Added, with non-empty
-guards on both resolved paths, because an empty value makes every comparison
-vacuously true.
+The first corrected version checked that the negative target was not
+identical to, and not inside, the production target. **It did not check the
+reverse** — a production target nested inside the negative target. Added,
+with non-empty guards on both resolved paths, because an empty value makes
+every comparison vacuously true.
 
-The comparison is boundary-safe by construction: the trailing  in
- means  does **not** match .
-Measured in the suite rather than asserted.
+All three relationships are now rejected:
 
-** is a real control, measured not reasoned.** A throwaway
-crate with  setting  built into that
-directory; with  also set, it built into the environment's
-directory instead. **Env wins over config**, so the export protects against a
-repository cargo config, which was the specific concern.
+| # | Relationship | Rejected by |
+|---|---|---|
+| 1 | identical | `[ "$NEG_TARGET" != "$PROD_TARGET" ]` |
+| 2 | negative inside production | `case "$NEG_TARGET" in "$PROD_TARGET"/*)` |
+| 3 | production inside negative | `case "$PROD_TARGET" in "$NEG_TARGET"/*)` |
 
-**Symlink case: NOT VERIFIED LOCALLY.** This host cannot create symlinks
-without elevation - the same privilege that blocks 
-(OS error 1314). /c/Users/renga/Desktop/PHEWRUN 2.0 resolves them, so the logic is unchanged, but the
-assertion is unverified here and will first execute on Linux in CI. Reported
-as untested rather than passed.
+The comparison is boundary-safe by construction: the trailing `/` in
+`"$PROD_TARGET"/*` means `/x/target-negative` does **not** match
+`/x/target/*`, which a naive prefix test would wrongly flag as nested.
+Measured in the suite, not asserted.
+
+#### `CARGO_TARGET_DIR` is a real control — measured, not reasoned
+
+A throwaway crate with `.cargo/config.toml` setting
+`build.target-dir` built into that directory. With `CARGO_TARGET_DIR`
+also set, it built into the environment's directory instead. **Env wins over
+config**, so the export protects against a repository cargo config — which
+was the specific concern raised in review. Cargo's documented precedence
+says so; this measures it.
+
+#### Symlink case: NOT VERIFIED LOCALLY
+
+This host cannot create symlinks without elevation — the same privilege that
+blocks `solana-test-validator` (OS error 1314). `pwd -P`
+resolves symlinks, so the logic is unchanged, but **the assertion is
+unverified here** and first executes on Linux in CI. The suite reports it as
+untested rather than passing it.
 
 ### 4.1 The suite found seven defects, six of them in my own checks
 
