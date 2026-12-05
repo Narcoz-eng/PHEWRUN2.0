@@ -98,6 +98,19 @@ def structural():
          False, "BARE")
 
     # §6.3 - losing the worktree isolation entirely
+    # Build isolation, not just working-directory isolation. These two are the
+    # review's point: cwd isolation works today only because nothing sets
+    # target-dir, and relying on the absence of a setting is how CI-2 happened.
+    case("dropping CARGO_TARGET_DIR is rejected",
+         lambda t: patch(t, '          export CARGO_TARGET_DIR="$NEG/target"',
+                         "          : # no explicit target dir"),
+         False, "CARGO_TARGET_DIR")
+
+    case("dropping the symlink-resolving target comparison is rejected",
+         lambda t: patch(t, "          PROD_TARGET=$(cd target && pwd -P)",
+                         "          PROD_TARGET=target"),
+         False, "pwd -P")
+
     case("negative test without an isolated worktree is rejected",
          lambda t: patch(t, '          git worktree add --detach "$NEG" HEAD',
                          "          mkdir -p \"$NEG\""),

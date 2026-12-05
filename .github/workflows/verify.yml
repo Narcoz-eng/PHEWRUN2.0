@@ -210,8 +210,40 @@ jobs:
         run: |
           NEG="$RUNNER_TEMP/neg-sbf"
           rm -rf "$NEG"
-          git worktree add --detach "$NEG" HEAD
+
+          # Explicit failure handling: a worktree that does not exist would
+          # make the gate below run in the PRODUCTION workspace, which is the
+          # defect this step exists to prevent.
+          git worktree add --detach "$NEG" HEAD || {
+            echo "::error::could not create the isolated worktree at $NEG"; exit 1; }
+          test -d "$NEG/programs/phew-lock/src" || {
+            echo "::error::the worktree is not a usable checkout"; exit 1; }
           echo "negative-test-worktree=$NEG"
+          echo "negative-worktree-commit=$(git -C "$NEG" rev-parse HEAD)"
+
+          # ── build isolation is STATED, not inferred ────────────────────────
+          #
+          # Working-directory isolation alone is not proof of build isolation.
+          # A `.cargo/config.toml` with `target-dir`, or an inherited
+          # CARGO_TARGET_DIR, would send both builds to the SAME directory
+          # whatever the cwd, and the contamination would return silently.
+          # There is no such configuration today - which is precisely why
+          # relying on its absence is the wrong thing to do.
+          export CARGO_TARGET_DIR="$NEG/target"
+          echo "negative-CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
+
+          # And prove it points somewhere else, resolving symlinks.
+          PROD_TARGET=$(cd target && pwd -P)
+          mkdir -p "$CARGO_TARGET_DIR"
+          NEG_TARGET=$(cd "$CARGO_TARGET_DIR" && pwd -P)
+          echo "production-target=$PROD_TARGET"
+          echo "negative-target=$NEG_TARGET"
+          [ "$NEG_TARGET" != "$PROD_TARGET" ] || {
+            echo "::error::the negative build target resolves to the PRODUCTION target directory"; exit 1; }
+          case "$NEG_TARGET" in
+            "$PROD_TARGET"/*)
+              echo "::error::the negative target is INSIDE the production target"; exit 1 ;;
+          esac
 
           python3 scripts/ci2-negative-fixture.py "$NEG"
 

@@ -368,6 +368,26 @@ def check_artifact_provenance(doc, jobs, problems):
     # 4. the negative test must be isolated, and must not build in production
     if i_neg is not None:
         ng = _strip_comments(str(s_neg.get("run") or ""))
+        # Build isolation must be STATED. cwd isolation depends on the
+        # absence of a `target-dir` setting and of an inherited
+        # CARGO_TARGET_DIR; relying on something not being configured is how
+        # CI-2 happened.
+        # The SPECIFIC form, not the identifier. Third time this trap has
+        # caught me: `CARGO_TARGET_DIR` also appears in an echo, a mkdir and a
+        # subshell cd, so a check for the bare name stayed satisfied when the
+        # export was deleted. A structural check must match the load-bearing
+        # assignment or comparison, never just the variable's name.
+        if 'export CARGO_TARGET_DIR="$NEG/target"' not in ng:
+            problems.append(
+                "CI-2: the negative SBF test does not set CARGO_TARGET_DIR. "
+                "Working-directory isolation alone is not build isolation: a "
+                "`.cargo/config.toml` target-dir or an inherited "
+                "CARGO_TARGET_DIR would send both builds to the same place.")
+        if "PROD_TARGET=$(cd target && pwd -P)" not in ng:
+            problems.append(
+                "CI-2: the negative SBF test does not resolve its target "
+                "directory with `pwd -P`, so a symlink back to the production "
+                "target would go undetected.")
         if "git worktree add" not in ng:
             problems.append(
                 "CI-2: the negative SBF test does not create an isolated git "

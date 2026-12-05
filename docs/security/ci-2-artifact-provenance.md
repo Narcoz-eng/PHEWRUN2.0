@@ -141,7 +141,7 @@ least common ancestor as the artifact root, which would turn
 
 Three halves, because each catches what the others cannot.
 
-**Structural (11 cases + positive control).** Injects one defect at a time
+**Structural (13 cases + positive control).** Injects one defect at a time
 into a copy of the real workflow and asserts `check-workflow.py` rejects each:
 a negative test writing to the production target dir; no worktree at all; a
 missing fingerprint; a gate that stops re-computing the hash; a gate that stops
@@ -158,7 +158,33 @@ directories cannot collide.
 **Fixture (3).** The fixture's own 10 self-checks; its refusal to modify the
 repository root; and `git status --porcelain programs/` empty after the suite.
 
-### 4.1 The suite found three defects, two of them in my own checks
+### 4.0 Build isolation is STATED, not inferred (added after review)
+
+The first version relied on working-directory isolation alone. That is not
+proof of build isolation, and the review was right to reject it.
+
+Measured: there is no `.cargo/config.toml` in the repository, no `target-dir`
+in any tracked file, and the workflow never sets `CARGO_TARGET_DIR` - so cwd
+isolation worked. **It worked because of the absence of a setting**, and
+relying on something not being configured is the same class of assumption that
+produced CI-2.
+
+Now explicit:
+
+```bash
+export CARGO_TARGET_DIR=$NEG/target
+PROD_TARGET=$(cd target && pwd -P)
+NEG_TARGET=$(cd $CARGO_TARGET_DIR && pwd -P)
+[ $NEG_TARGET != $PROD_TARGET ] || exit 1
+case $NEG_TARGET in $PROD_TARGET/*) exit 1 ;; esac
+```
+
+`pwd -P` resolves symlinks, so a link back into the production target is
+caught too. Worktree creation failure is handled explicitly rather than left
+to `set -e`, because a missing worktree would make the gate run in the
+production workspace - the exact defect this step exists to prevent.
+
+### 4.1 The suite found five defects, four of them in my own checks
 
 1. **A structural check that its negative test could not break.** The
    `$GITHUB_SHA` check looked for the string anywhere in the step — and the
@@ -167,13 +193,26 @@ repository root; and `git status --porcelain programs/` empty after the suite.
 2. **The same mistake again** on the publish fingerprint: the step also
    *copies* `provenance/production.sha256`, which satisfied a substring check
    after the manifest line was replaced with a literal.
-3. **The suite's own hash computation.** Given a native Windows path, Git's
+3. **A third instance of the same pattern, twice over.** The
+   `CARGO_TARGET_DIR` and `pwd -P` checks added after review were satisfied by
+   an `echo`, a `mkdir` and a subshell `cd` that mention the same
+   identifiers, so deleting the `export` and the comparison left both checks
+   green. Now they match the load-bearing forms,
+   `export CARGO_TARGET_DIR=$NEG/target` and
+   `PROD_TARGET=$(cd target && pwd -P)`.
+
+   **The lesson, stated because I made this mistake three times:** a
+   structural check on shell text must match the assignment or comparison that
+   carries the behaviour, never the identifier - which also appears in echoes,
+   mkdirs and comments.
+
+4. **The suite's own hash computation.** Given a native Windows path, Git's
    `sha256sum` prefixes its output with a **literal backslash** — GNU
    coreutils' escaping convention for filenames containing backslashes — so
    the expected hash was `\5497bd0e…` and could never match. Now computed with
    `hashlib`.
 
-Defect 3 is the fifth member of a family already in the register: ANSI colour
+Defect 4 is the sixth member of a family already in the register: ANSI colour
 codes, CRLF, `yaml.safe_load`, a pipe discarding an exit code, and WSL's
 `bash.exe` shadowing Git Bash. **A tool's output format quietly invalidating a
 comparison.** Worth stating plainly: two of my three structural checks were
@@ -186,7 +225,7 @@ decoration until their own negative tests ran.
 | Check | Result |
 |---|---|
 | `check-workflow.py` | **OK** — 7 jobs, 98 steps, no duplicate keys |
-| CI-2 provenance suite | **18 / 18** |
+| CI-2 provenance suite | **20 / 20** |
 | CI-1 fail-closed suite | **19 / 19** |
 | identity gate + regression suite | **PASS**, 22 / 22 |
 | `check-sbf.sh` | **PASS** |
