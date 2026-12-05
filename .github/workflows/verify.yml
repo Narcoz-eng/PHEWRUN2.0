@@ -307,7 +307,31 @@ jobs:
         run: |
           sh -c "$(curl -sSfL https://release.anza.xyz/v${SOLANA_VERSION}/install)"
           echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
-      - run: cargo build-sbf
+      # ── consume the published artifact; never rebuild it ──────────────
+      #
+      # This job used to run its own `cargo build-sbf`, so the 108 LiteSVM
+      # tests measured a binary that nothing published and nothing
+      # hash-gated. On a single Linux runner those bytes are probably the
+      # same as the published ones - and "probably the same bytes" is the
+      # assumption REPRO-1 disproved across platforms, so it is not one to
+      # keep anywhere. Same contract as the validator job: download,
+      # verify, place, never build.
+      - uses: actions/download-artifact@v4
+        with:
+          name: deployable-artifact
+          path: dist/
+      - name: verify the downloaded artifact against its recorded hash
+        run: |
+          mkdir -p target/deploy
+          recorded=$(tr -d ' \n\r' < dist/phew_lock.so.sha256)
+          actual=$(sha256sum dist/phew_lock.so | cut -d' ' -f1)
+          [ -n "$recorded" ] || { echo '::error::no recorded hash'; exit 1; }
+          [ "$recorded" = "$actual" ] || {
+            echo "::error title=downloaded artifact does not match its recorded hash::recorded=${recorded}%0Aactual=${actual}"
+            exit 1
+          }
+          cp dist/phew_lock.so target/deploy/phew_lock.so
+          echo "artifact-under-test=$actual"
 
       # Every program the protocol touches, dumped from mainnet. Not mocks:
       # BaseAssetV1 deserialisation is exercised on real plugin layouts, and

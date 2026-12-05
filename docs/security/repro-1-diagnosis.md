@@ -41,6 +41,30 @@ substituted.
 
 ---
 
+## 1a. Status of each claim, 2026-12-05
+
+Separated because they are different claims and an earlier report of mine ran
+them together.
+
+| Claim | Status |
+|---|---|
+| Diagnostic instrumentation exists | **IMPLEMENTED LOCALLY** |
+| It has run in GitHub Actions | **NOT EXECUTED** |
+| Prebuilt-std path hypothesis (§2.2) | **UNCONFIRMED** |
+| Ruled-out causes (§2.3–2.6) | **MEASURED LOCALLY** — these are confirmed |
+| Confirmed contributor (§2.1) | **MEASURED LOCALLY** |
+| Independent reproduction, any platform | **NOT DEMONSTRATED** |
+| Linux platform-of-record policy | **PROPOSED, NOT APPROVED** |
+| `trim-paths` | **PROPOSED, NOT APPLIED** |
+
+I previously wrote that the hypothesis was "measured in CI". It is
+**instrumented**, not measured: the step that would count the path strings is
+in the workflow and has never run. That is the same category of overstatement
+as calling four same-host builds "reproducible", and it is corrected here
+rather than quietly reworded.
+
+---
+
 ## 2. §3 — classified findings
 
 ### 2.1 CONFIRMED: embedded source paths differ by separator

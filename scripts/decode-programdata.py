@@ -41,6 +41,43 @@ tolerated**: they exit non-zero so a caller cannot mistake them for a verified
 reading, but they are distinguished from the hard failures because "nothing is
 there" and "something is wrong with what is there" are different facts.
 
+**Exactly two states exit 0: `IMMUTABLE` and `UPGRADEABLE`.** Every other
+state is non-zero, so no unreadable, absent or malformed account can be
+mistaken for a verified reading, and in particular **none can become
+`IMMUTABLE`**.
+
+## States vs fixture groups
+
+There are **8 states**. The self-test labels its fixture GROUPS `A`-`I`, which
+is 9 labels, because one state is reachable two ways and one group tests the
+address check rather than a state. The two lists are not the same thing; the
+mapping is:
+
+| Fixture group | Exercises | Expected state | Exit |
+|---|---|---|---|
+| `A` | valid metadata, Option tag 0 | `IMMUTABLE` | 0 |
+| `B` | valid metadata, Option tag 1 | `UPGRADEABLE` | 0 |
+| `C` | `account: null` | `PROGRAMDATA_NOT_FOUND` | 3 |
+| `C2` | account present, zero bytes | `PROGRAMDATA_NOT_FOUND` | 3 |
+| `D` | response is not JSON (the signer error) | `RPC_UNAVAILABLE` | 4 |
+| `D2`, `D3` | JSON missing `account` / `data` | `RPC_INCOMPLETE` | 4 |
+| `E` | owner is not the loader | `WRONG_ACCOUNT_OWNER` | 1 |
+| `F`, `F2` | discriminant 2 (a Program account) / 1 | `INVALID_PROGRAMDATA_STATE` | 1 |
+| `F3` | Option tag 9 | `INVALID_PROGRAMDATA_STATE` | 1 |
+| `G` | tag 1 with too few bytes | `TRUNCATED_PROGRAMDATA` | 1 |
+| `G2` | 2-byte account | `TRUNCATED_PROGRAMDATA` | 1 |
+| `G3` | **tag 0 with too few bytes** | `TRUNCATED_PROGRAMDATA`, **not** `IMMUTABLE` | 1 |
+| `H` | the wrong address was read | `INVALID_PROGRAMDATA_STATE` | 1 |
+| `H2` | the right address | `IMMUTABLE` | 0 |
+| `I` | `data` is not valid base64 | `RPC_INCOMPLETE` | 4 |
+
+`G3` is the one that matters most: a `None` authority tag on a structurally
+short account reports `TRUNCATED_PROGRAMDATA`, because a malformed account must
+never produce a mutability conclusion.
+
+**Nothing in this file establishes anything about a real ProgramData account.**
+All 29 checks run on synthetic byte fixtures. No cluster has been read.
+
 Nothing here signs, deploys, generates a key, or contacts a network.
 """
 import base64
@@ -368,7 +405,7 @@ def _self_test():
         print("\n%d of %d checks failed" % (len(failures), n))
         return 1
     print("decode-programdata self-test: %d checks passed "
-          "(states A-I, all 8 outcomes)" % n)
+          "(15 fixture groups A-I, all 8 states; see the mapping in the docstring)" % n)
     return 0
 
 
