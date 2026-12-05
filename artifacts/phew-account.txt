@@ -14,6 +14,10 @@
 #
 
 ## OWNER-SUPPLIED - program account inspection, 2026-12-05
+#
+# Attributed to the owner, NOT to CI run #19. The owner did not state whether this reading
+# came from run #19's logs or a separate inspection, and the difference
+# matters: run #19's own phew-account.txt was never supplied.
 
 Program ID      : C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk
 Owner           : BPFLoaderUpgradeab1e11111111111111111111111

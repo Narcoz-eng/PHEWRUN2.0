@@ -20,7 +20,8 @@ use std::fs;
 use std::process::ExitCode;
 
 use phew_validator_tests::outcome::{
-    audit, coverage_count, parse, Outcome, EXPECTED_INCONCLUSIVE,
+    audit, coverage_count, expired, now_unix, parse, Outcome,
+    EXPECTED_INCONCLUSIVE,
 };
 
 fn main() -> ExitCode {
@@ -63,19 +64,30 @@ fn main() -> ExitCode {
 
     if inconclusive > 0 {
         println!();
-        println!("  declared gaps (NOT coverage):");
-        for (name, reason) in EXPECTED_INCONCLUSIVE {
+        println!("  declared gaps - NOT coverage:");
+        for e in EXPECTED_INCONCLUSIVE {
             if recorded
                 .iter()
-                .any(|(t, o)| t == name && *o == Outcome::Inconclusive)
+                .any(|(t, o)| t == e.test && *o == Outcome::Inconclusive)
             {
-                println!("    {name}");
-                println!("      {reason}");
+                println!("    {}", e.test);
+                println!("      finding          : {}", e.finding);
+                println!("      security critical: {}", e.security_critical);
+                println!("      missing          : {}", e.missing_precondition);
+                println!("      owner            : {}", e.owner);
+                println!("      introduced       : {}", e.introduced);
+                println!("      expires          : {}", e.expires);
+                println!("      reason           : {}", e.reason);
+                println!("      remediation      : {}", e.remediation);
             }
         }
     }
 
-    let problems = audit(&recorded);
+    let mut problems = audit(&recorded);
+
+    // An allowance past its expiry is a problem whether or not it fired this
+    // run. Checked separately because it depends on the clock.
+    problems.extend(expired(now_unix()));
     if problems.is_empty() {
         println!();
         println!("OUTCOME AUDIT PASSED");

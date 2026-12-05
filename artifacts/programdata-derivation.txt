@@ -8,8 +8,10 @@ loader            : BPFLoaderUpgradeab1e11111111111111111111111
   UpgradeableLoaderState::Program { programdata_address: Pubkey }
   bincode: u32 discriminant + 32-byte pubkey = 36 bytes
 
-  Run #19 measured the program account at 36 bytes, owned by the
-  upgradeable loader, Executable: true.
+  The OWNER SUPPLIED the program account as 36 bytes, owned by
+  the upgradeable loader, Executable: true, on 2026-12-05. Whether that
+  reading came from run #19's logs or a separate inspection was not
+  stated, so it is attributed to the owner and not to CI.
 
   => The account is a genuine UpgradeableLoaderState::Program.
      It is NOT a bare loader-v2 executable account, which carries

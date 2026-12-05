@@ -209,6 +209,60 @@ jobs:
           cp target/deploy/phew_lock.so dist/phew_lock.so
           sha256sum dist/phew_lock.so | cut -d' ' -f1 > dist/phew_lock.so.sha256
           echo "artifact sha256: $(cat dist/phew_lock.so.sha256)"
+          test -s dist/phew_lock.so || { echo '::error::artifact is empty'; exit 1; }
+
+          # ── toolchain provenance (REPRO-1) ─────────────────────────────
+          #
+          # Version STRINGS are not provenance. Run #19 reported
+          # `solana-cli 3.1.14 (src:3134055b)` where the Windows host
+          # reported `3.1.14 (src:ca2c682f)` - same version, different
+          # source revision - and the two builds produced different bytes.
+          # Everything that could plausibly change codegen is recorded, so
+          # the next divergence can be attributed instead of guessed at.
+          LLVM=$(find "$HOME/.cache/solana" -name 'llvm-objdump*' -type f 2>/dev/null | head -1)
+          {
+            echo "commit=$GITHUB_SHA"
+            echo "ref=$GITHUB_REF"
+            echo "runner-os=$RUNNER_OS  arch=$RUNNER_ARCH"
+            echo "runner-image=${ImageOS:-unknown}  version=${ImageVersion:-unknown}"
+            echo "uname=$(uname -srm)"
+            echo "build-command=cargo build-sbf"
+            echo "rustc=$(rustc --version)"
+            echo "cargo=$(cargo --version)"
+            echo "solana-cli=$(solana --version)"
+            echo "cargo-build-sbf=$(cargo build-sbf --version 2>&1 | head -1)"
+            echo "platform-tools=$(ls "$HOME/.cache/solana" 2>/dev/null | tr '\n' ' ')"
+            echo "llvm-path=${LLVM:-not-found}"
+            [ -n "$LLVM" ] && echo "llvm-version=$("$LLVM" --version 2>&1 | head -2 | tr '\n' ' ')"
+            echo "cargo-lock-sha256=$(sha256sum Cargo.lock | cut -d' ' -f1)"
+            echo "source-tree-sha256=$(git ls-files -s programs/ Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)"
+            echo "artifact-sha256=$(cat dist/phew_lock.so.sha256)"
+            echo "artifact-bytes=$(stat -c%s dist/phew_lock.so)"
+            echo "RUSTFLAGS=${RUSTFLAGS:-<unset>}"
+            echo "CARGO_BUILD_RUSTFLAGS=${CARGO_BUILD_RUSTFLAGS:-<unset>}"
+            echo "CARGO_TERM_COLOR=${CARGO_TERM_COLOR:-<unset>}"
+          } > dist/toolchain-manifest.txt
+          cat dist/toolchain-manifest.txt
+
+          # ── REPRO-1 4.5: measure the leading hypothesis, do not infer it ─
+          #
+          # The Windows artifact carries 5 copies of
+          # D:\a\platform-tools\... - Azure WINDOWS runner paths baked into
+          # the PREBUILT std that platform-tools ships. If the Linux
+          # toolchain ships a std built on a Linux runner, those strings
+          # differ in length, .rodata shifts, and no build flag of ours can
+          # fix it. This counts them rather than reasoning about them.
+          {
+            echo "# embedded toolchain path strings (REPRO-1 hypothesis)"
+            echo "windows-platform-tools-paths=$(strings dist/phew_lock.so | grep -c 'D:.a.platform-tools' || true)"
+            echo "home-runner-paths=$(strings dist/phew_lock.so | grep -c '/home/runner' || true)"
+            echo "platform-tools-any=$(strings dist/phew_lock.so | grep -c 'platform-tools' || true)"
+            echo "library-src-paths=$(strings dist/phew_lock.so | grep -cE 'library[/\\](core|alloc|std)[/\\]src' || true)"
+            echo "# local Windows reference: D:\\a\\=5  /home/runner=0"
+            echo "# the full strings, for length comparison:"
+            strings dist/phew_lock.so | grep -E 'platform-tools|/home/runner' | sort -u | sed 's/^/#   /'
+          } > dist/embedded-paths.txt
+          cat dist/embedded-paths.txt
       - uses: actions/upload-artifact@v4
         with:
           name: deployable-artifact
@@ -1068,12 +1122,42 @@ jobs:
           PD=$(python3 scripts/derive-programdata.py | awk '/^  ProgramData  *:/ {print $3}')
           [ -n "$PD" ] || { echo '::error::could not derive the ProgramData address'; exit 1; }
           echo "derived-programdata=$PD" | tee -a artifacts/versions.txt
+          echo "rpc-endpoint=$(solana config get json_rpc_url | awk '/URL/{print $NF}')" \
+            | tee -a artifacts/versions.txt
+          echo "cluster-version=$(solana cluster-version)" | tee -a artifacts/versions.txt
+          echo "artifact-under-test=$(sha256sum target/deploy/phew_lock.so | cut -d' ' -f1)" \
+            | tee -a artifacts/versions.txt
+
+          # The reads are informational and may legitimately find nothing,
+          # so they tolerate a non-zero exit. The DECODER does not: it is
+          # the thing that decides, and it is never wrapped in `|| true`.
           solana account "$PD" > artifacts/phew-programdata.txt 2>&1 || true
           solana account "$PD" --output json > artifacts/phew-programdata.json 2>&1 || true
           cat artifacts/phew-programdata.txt || true
+
+          # Exercised on fixtures before it ever sees real evidence.
           python3 scripts/decode-programdata.py --self-test
+
+          # Exit codes, deliberately distinct:
+          #   0 IMMUTABLE / UPGRADEABLE   verified
+          #   1 WRONG_ACCOUNT_OWNER, INVALID_PROGRAMDATA_STATE,
+          #     TRUNCATED_PROGRAMDATA    -> FAIL the job (section 2.5)
+          #   3 PROGRAMDATA_NOT_FOUND    -> recorded, warned, never
+          #                                 converted to IMMUTABLE
+          #   4 RPC_UNAVAILABLE / RPC_INCOMPLETE -> recorded, warned
+          set +e
           python3 scripts/decode-programdata.py artifacts/phew-programdata.json \
-            | tee -a artifacts/versions.txt
+            --expect-address "$PD" | tee -a artifacts/versions.txt
+          rc=${PIPESTATUS[0]}
+          set -e
+          case "$rc" in
+            0) echo "programdata verified" ;;
+            1) echo "::error title=ProgramData is malformed or wrongly owned::see artifacts/versions.txt"
+               exit 1 ;;
+            3) echo "::warning title=ProgramData account not found::the derived address holds nothing. Recorded as NOT FOUND - NOT as immutable." ;;
+            4) echo "::warning title=ProgramData could not be read::RPC unavailable or incomplete. Recorded - NOT as immutable." ;;
+            *) echo "::error title=decoder returned an unexpected code $rc"; exit 1 ;;
+          esac
 
           # Byte-compare what the cluster holds against what we built.
           solana program dump "$LOCK" .tmp/onchain.so

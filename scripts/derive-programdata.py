@@ -121,8 +121,10 @@ def main():
     w("  UpgradeableLoaderState::Program { programdata_address: Pubkey }")
     w("  bincode: u32 discriminant + 32-byte pubkey = %d bytes" % SIZE_PROGRAM)
     w("")
-    w("  Run #19 measured the program account at 36 bytes, owned by the")
-    w("  upgradeable loader, Executable: true.")
+    w("  The OWNER SUPPLIED the program account as 36 bytes, owned by")
+    w("  the upgradeable loader, Executable: true, on 2026-12-05. Whether that")
+    w("  reading came from run #19's logs or a separate inspection was not")
+    w("  stated, so it is attributed to the owner and not to CI.")
     w("")
     if SIZE_PROGRAM == 36:
         w("  => The account is a genuine UpgradeableLoaderState::Program.")

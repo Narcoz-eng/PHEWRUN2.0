@@ -90,21 +90,71 @@ impl fmt::Display for Outcome {
     }
 }
 
-/// Tests allowed to report INCONCLUSIVE, each with the reason.
+/// A declared coverage gap.
 ///
-/// An entry here is an admission that a proposition is **not** covered, not a
-/// permission to stop caring about it. Anything inconclusive and absent from
-/// this list fails the run; anything listed here that starts passing is also
-/// reported, so the allowance gets removed rather than outliving its cause.
-pub const EXPECTED_INCONCLUSIVE: &[(&str, &str)] = &[(
-    "t10_the_admin_override_cannot_admit_a_never_allowed_extension",
-    "`allow_mint` requires the config's protocol authority. The validator \
-     suites share one cluster, so whichever suite ran `initialize` owns the \
-     config and the others are refused with 6003. When that happens there is \
-     no override to test. Covering it needs a dedicated cluster per suite, or \
-     an `initialize` ordering guarantee - neither exists yet. O-14 is \
-     unaffected and remains open.",
-)];
+/// An entry is an admission that a proposition is **not** covered, not a
+/// permission to stop caring about it. Every field is required because a
+/// one-line excuse is how an exception becomes permanent.
+#[derive(Debug, Clone, Copy)]
+pub struct Exception {
+    /// The test that may report INCONCLUSIVE.
+    pub test: &'static str,
+    /// Why the subject cannot be exercised.
+    pub reason: &'static str,
+    /// The specific thing that is missing.
+    pub missing_precondition: &'static str,
+    /// Who carries it. Not a person's name: the role that must act.
+    pub owner: &'static str,
+    /// When it was first declared, ISO-8601.
+    pub introduced: &'static str,
+    /// When it stops being acceptable, ISO-8601, and the same instant as a
+    /// unix timestamp so `audit` can enforce it without a date library.
+    pub expires: &'static str,
+    pub expires_unix: u64,
+    /// What would close it.
+    pub remediation: &'static str,
+    /// Does the ungated proposition protect a financial or custody invariant?
+    pub security_critical: bool,
+    /// The finding this gap belongs to, so it cannot be lost.
+    pub finding: &'static str,
+}
+
+/// Tests allowed to report INCONCLUSIVE.
+///
+/// Anything inconclusive and absent from this list fails the run. Anything
+/// listed here that starts passing also fails the run, so the allowance is
+/// removed rather than outliving its cause. And an entry past `expires` fails
+/// the run, so a gap cannot become permanent by default.
+pub const EXPECTED_INCONCLUSIVE: &[Exception] = &[Exception {
+    test: "t10_the_admin_override_cannot_admit_a_never_allowed_extension",
+    reason:
+        "`allow_mint` must be signed by the config's protocol authority. \
+         `Env::connect` creates a FRESH RANDOM payer per connection \
+         (`env.rs`: `let payer = Keypair::new()`), and `standard_setup` calls \
+         `initialize` with it, so the first suite to run owns the single \
+         global `[\"config\"]` PDA and every other suite is refused with 6003. \
+         cargo does not order test binaries, so WHICH suite wins is \
+         nondeterministic. For every losing suite there is no override to \
+         test, and the assertion that still runs - that a NEVER_ALLOWED \
+         extension is refused - is `t4`'s proposition, not this one's.",
+    missing_precondition:
+        "a signature from the protocol authority recorded in the `config` PDA",
+    owner: "repository owner (test-infrastructure decision)",
+    introduced: "2026-12-05",
+    expires: "2027-03-05",
+    expires_unix: 1_804_204_800,
+    remediation:
+        "Initialize `config` with a DETERMINISTIC authority keypair derived \
+         from a fixed test seed, while leaving per-suite payers random. Any \
+         suite could then sign `allow_mint`, funds stay isolated, and nothing \
+         about production changes. It is NOT done here because it changes the \
+         authority identity every validator suite initializes with, which \
+         touches the admin-surface tests (`a13`, `a7`, `f10`) and so needs its \
+         own authorization and its own full level-F run. The alternative, a \
+         dedicated validator per suite, is a CI-level change of greater cost.",
+    security_critical: true,
+    finding: "O-14",
+}];
 
 fn outcomes_path() -> PathBuf {
     // Beside compute-units.txt, which CI already collects.
@@ -156,7 +206,7 @@ pub fn audit(recorded: &[(String, Outcome)]) -> Vec<Problem> {
                 "{test} reported FAIL"
             ))),
             Outcome::Inconclusive => {
-                if !EXPECTED_INCONCLUSIVE.iter().any(|(n, _)| n == test) {
+                if !EXPECTED_INCONCLUSIVE.iter().any(|e| e.test == test) {
                     problems.push(Problem(format!(
                         "{test} reported INCONCLUSIVE and is not declared in \
                          EXPECTED_INCONCLUSIVE. Its stated subject was not \
@@ -177,7 +227,8 @@ pub fn audit(recorded: &[(String, Outcome)]) -> Vec<Problem> {
     }
 
     // A stale allowance is its own defect: it hides the fact that a gap closed.
-    for (name, _) in EXPECTED_INCONCLUSIVE {
+    for e in EXPECTED_INCONCLUSIVE {
+        let name = e.test;
         if recorded
             .iter()
             .any(|(t, o)| t == name && *o == Outcome::Pass)
@@ -191,6 +242,34 @@ pub fn audit(recorded: &[(String, Outcome)]) -> Vec<Problem> {
     }
 
     problems
+}
+
+/// Has a declared exception outlived its expiry?
+///
+/// Separate from [`audit`] because it depends on the clock, and a function
+/// whose result changes with the date must not be mixed into one that does
+/// not. `now_unix` is passed in so this is testable at any date.
+pub fn expired(now_unix: u64) -> Vec<Problem> {
+    EXPECTED_INCONCLUSIVE
+        .iter()
+        .filter(|e| now_unix > e.expires_unix)
+        .map(|e| {
+            Problem(format!(
+                "the INCONCLUSIVE allowance for {} EXPIRED on {} and must be \
+                 renewed by an explicit owner decision or closed. \
+                 security_critical={}, finding={}. Remediation on record: {}",
+                e.test, e.expires, e.security_critical, e.finding, e.remediation
+            ))
+        })
+        .collect()
+}
+
+/// Seconds since the unix epoch, for the caller that wants the real clock.
+pub fn now_unix() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Parse a recorded TSV file into `(test, outcome)` pairs.
@@ -279,14 +358,62 @@ mod tests {
     }
 
     #[test]
-    fn every_declared_allowance_carries_a_reason() {
-        for (name, reason) in EXPECTED_INCONCLUSIVE {
-            assert!(!name.is_empty());
+    fn every_declared_allowance_is_fully_governed() {
+        for e in EXPECTED_INCONCLUSIVE {
+            assert!(!e.test.is_empty(), "an exception needs a test id");
+            assert!(e.reason.len() > 80, "{}: needs a real reason", e.test);
             assert!(
-                reason.len() > 60,
-                "{name}: an allowance needs a real reason, not a note"
+                e.missing_precondition.len() > 10,
+                "{}: must name the missing precondition",
+                e.test
             );
+            assert!(!e.owner.is_empty(), "{}: needs an owner", e.test);
+            assert_eq!(e.introduced.len(), 10, "{}: ISO date", e.test);
+            assert_eq!(e.expires.len(), 10, "{}: ISO date", e.test);
+            assert!(
+                e.expires_unix > 1_796_428_800,
+                "{}: expiry must be after it was introduced",
+                e.test
+            );
+            assert!(
+                e.remediation.len() > 80,
+                "{}: needs a remediation plan, not a shrug",
+                e.test
+            );
+            assert!(!e.finding.is_empty(), "{}: needs a finding id", e.test);
         }
+    }
+
+    #[test]
+    fn an_exception_cannot_become_permanent_by_default() {
+        // Before the expiry: tolerated.
+        let before = EXPECTED_INCONCLUSIVE[0].expires_unix - 1;
+        assert!(
+            expired(before).is_empty(),
+            "a live allowance must not be reported"
+        );
+
+        // After it: reported, with the governance fields in the message, so
+        // the renewal decision has what it needs.
+        let after = EXPECTED_INCONCLUSIVE[0].expires_unix + 1;
+        let p = expired(after);
+        assert_eq!(p.len(), 1, "an expired allowance must be reported");
+        assert!(p[0].0.contains("EXPIRED"), "got {:?}", p[0]);
+        assert!(p[0].0.contains("security_critical=true"), "got {:?}", p[0]);
+        assert!(p[0].0.contains("O-14"), "got {:?}", p[0]);
+    }
+
+    #[test]
+    fn the_declared_gap_is_marked_security_critical() {
+        // Not a style assertion. If this gap were ever quietly reclassified as
+        // non-critical, the exception would stop drawing attention while the
+        // uncovered proposition stayed uncovered.
+        let e = EXPECTED_INCONCLUSIVE
+            .iter()
+            .find(|e| e.test.starts_with("t10_"))
+            .expect("t10 must still be declared");
+        assert!(e.security_critical);
+        assert_eq!(e.finding, "O-14");
     }
 
     #[test]

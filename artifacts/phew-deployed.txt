@@ -9,7 +9,7 @@
 #   LOCALLY DERIVED computed offline by scripts/derive-programdata.py. No RPC,
 #                   no cluster, no keys, no signing.
 #
-# This file is NOT the `artifacts/phew-account.txt` that CI run #19 produced.
+# This file is NOT the `artifacts/phew-deployed.txt` that CI run #19 produced.
 # That file was never supplied and cannot be regenerated.
 #
 
