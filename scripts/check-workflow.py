@@ -101,6 +101,7 @@ CRITICAL_GATES = (
     "scripts/decode-programdata.py",
     "scripts/test-ci-fail-closed.py",
     "scripts/test-artifact-provenance.py",
+    "scripts/test-ci2-isolation-runtime.py",
     "scripts/ci2-negative-fixture.py",
     "outcome-audit",
 )
@@ -428,6 +429,13 @@ def check_artifact_provenance(doc, jobs, problems):
 
         # A worktree that was not created would send the gate into the
         # production workspace - the defect the step exists to prevent.
+        if "git worktree prune" not in ng:
+            problems.append(
+                "CI-2: the negative SBF test does not run `git worktree "
+                "prune` before adding. A previous invocation that died "
+                "between add and remove leaves the path REGISTERED while the "
+                "directory is gone, and `worktree add` then refuses - "
+                "measured in scripts/test-ci2-isolation-runtime.py.")
         if 'git worktree add --detach "$NEG" HEAD || {' not in ng:
             problems.append(
                 "CI-2: worktree creation failure is not explicitly handled. "

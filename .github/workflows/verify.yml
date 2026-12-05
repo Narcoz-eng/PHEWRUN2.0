@@ -211,6 +211,16 @@ jobs:
           NEG="$RUNNER_TEMP/neg-sbf"
           rm -rf "$NEG"
 
+          # Drop any STALE registration before adding. If a previous
+          # invocation died between `worktree add` and `worktree remove`, git
+          # still has this path registered while the directory is gone, and
+          # `worktree add` then refuses. Measured in
+          # scripts/test-ci2-isolation-runtime.py: a second run exited 1 at
+          # creation. A fresh Actions runner cannot hit it - which is exactly
+          # why it would have gone unnoticed until a self-hosted runner or a
+          # local re-run.
+          git worktree prune
+
           # Explicit failure handling: a worktree that does not exist would
           # make the gate below run in the PRODUCTION workspace, which is the
           # defect this step exists to prevent.
@@ -1029,6 +1039,7 @@ jobs:
                    scripts/decode-programdata.py \
                    scripts/ci2-negative-fixture.py \
                    scripts/test-artifact-provenance.py \
+                   scripts/test-ci2-isolation-runtime.py \
                    docs/security/artifact-baseline.json \
                    docs/security/program-identity.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
@@ -1087,6 +1098,14 @@ jobs:
       # the negative fixture refuses to touch the production tree.
       - name: CI-2 provenance suite (a defective build must not be published)
         run: python3 scripts/test-artifact-provenance.py
+
+      # Runs the negative step's OWN prologue text in a disposable repo:
+      # worktree creation failure, a leftover worktree, a repo cargo config
+      # and an inherited CARGO_TARGET_DIR aimed at production, plus the
+      # seven path-aliasing cases. On Linux the symlink cases execute as
+      # real symlinks rather than the Windows junctions used locally.
+      - name: CI-2 runtime isolation (the workflow's own prologue)
+        run: python3 scripts/test-ci2-isolation-runtime.py
 
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
