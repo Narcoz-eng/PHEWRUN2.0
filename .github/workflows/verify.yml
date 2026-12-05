@@ -785,6 +785,8 @@ jobs:
                    scripts/test-program-identity-gate.py \
                    scripts/derive-pdas.py \
                    scripts/test-ci-fail-closed.py \
+                   scripts/derive-programdata.py \
+                   scripts/decode-programdata.py \
                    docs/security/artifact-baseline.json \
                    docs/security/program-identity.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
@@ -1043,6 +1045,35 @@ jobs:
                 | tee -a artifacts/versions.txt
               echo "::warning::phew_lock was PRELOADED by --bpf-program, not deployed through the upgradeable loader; loader-deployment coverage remains open (see F-10)" ;;
           esac
+
+          # ── LOADER-1: ProgramData, read-only, no signer ─────────────
+          #
+          # `solana program show` resolves a default signer even for a
+          # plain read, and a clean runner has no ~/.config/solana/id.json,
+          # so it dies with "Error: Dynamic program error: No default
+          # signer found" before printing anything. That is exactly what
+          # run #19 captured into phew-deployed.txt, which is why the
+          # upgrade-authority question went unanswered for two iterations.
+          # `solana account` is a bare getAccountInfo and needs no signer.
+          #
+          # Run #19 measured the program account at 36 bytes, which is
+          # exactly UpgradeableLoaderState::Program { programdata_address }
+          # (u32 discriminant + 32-byte pubkey), so a programdata pointer
+          # exists by construction. This reads where it points.
+          #
+          # NOTHING here signs, deploys, upgrades or sets an authority.
+          # Informational: `|| true` on the reads so a missing account is
+          # reported by the decoder rather than killing the job - but the
+          # decoder itself is NOT tolerated, so a malformed account fails.
+          PD=$(python3 scripts/derive-programdata.py | awk '/^  ProgramData  *:/ {print $3}')
+          [ -n "$PD" ] || { echo '::error::could not derive the ProgramData address'; exit 1; }
+          echo "derived-programdata=$PD" | tee -a artifacts/versions.txt
+          solana account "$PD" > artifacts/phew-programdata.txt 2>&1 || true
+          solana account "$PD" --output json > artifacts/phew-programdata.json 2>&1 || true
+          cat artifacts/phew-programdata.txt || true
+          python3 scripts/decode-programdata.py --self-test
+          python3 scripts/decode-programdata.py artifacts/phew-programdata.json \
+            | tee -a artifacts/versions.txt
 
           # Byte-compare what the cluster holds against what we built.
           solana program dump "$LOCK" .tmp/onchain.so

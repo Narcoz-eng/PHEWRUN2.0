@@ -1,0 +1,70 @@
+== LOADER-1: ProgramData derivation (offline, read-only) ==
+
+program id        : C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk
+loader            : BPFLoaderUpgradeab1e11111111111111111111111
+
+-- 1. what the 36-byte length establishes --
+
+  UpgradeableLoaderState::Program { programdata_address: Pubkey }
+  bincode: u32 discriminant + 32-byte pubkey = 36 bytes
+
+  Run #19 measured the program account at 36 bytes, owned by the
+  upgradeable loader, Executable: true.
+
+  => The account is a genuine UpgradeableLoaderState::Program.
+     It is NOT a bare loader-v2 executable account, which carries
+     the ELF itself and would be ~448 KB, not 36 bytes.
+     It therefore CONTAINS a programdata_address at bytes 4..36.
+
+-- 2. the derived ProgramData address --
+
+  seeds             : [program_id]
+  program           : BPFLoaderUpgradeab1e11111111111111111111111 (the loader)
+  ProgramData       : APuAYnkC7w3RVwapgaiREPsZsCLV5nxnPSX5n3y2jvuZ
+  bump              : 253
+  off-curve         : True
+
+  This is what bpf_loader_upgradeable::get_program_data_address
+  computes. If the program account's bytes 4..36 decode to this same
+  address, the two agree and the pointer is canonical.
+
+-- 3. what a ProgramData account would look like --
+
+  metadata          : 45 bytes
+                      u32 discriminant(3) + u64 slot
+                      + Option<Pubkey> upgrade_authority_address
+  then              : the ELF
+  expected total    : 45 + len(ELF)
+
+  upgrade authority, read from the Option tag at offset 12:
+    byte 12 == 0x00  -> None  => the program is IMMUTABLE
+    byte 12 == 0x01  -> Some  => bytes 13..45 are the authority pubkey
+
+-- 4. what is NOT established here --
+
+  Whether that account EXISTS. This derivation is arithmetic; it says
+  where ProgramData would live, not that anything is there. Only an
+  RPC read against a live cluster can answer that, and no cluster is
+  reachable from this host (solana-test-validator cannot start on
+  Windows: OS error 1314, symlink privilege). The run #19 cluster was
+  ephemeral and is gone.
+
+  Classification therefore remains LEVEL F. Being owned by the
+  upgradeable loader, and even being a well-formed Program account, is
+  not the same as having been deployed through the loader's
+  write/finalize path. `solana program deploy` was never run.
+
+-- 5. the signer-free command that answers it on a live cluster --
+
+  `solana program show` resolves a default signer even for a read, and
+  fails with "No default signer found" when none exists - which is
+  exactly what run #19 hit, and why phew-deployed.txt carried no
+  ProgramData information. `solana account` needs no signer:
+
+    solana account APuAYnkC7w3RVwapgaiREPsZsCLV5nxnPSX5n3y2jvuZ
+    solana account APuAYnkC7w3RVwapgaiREPsZsCLV5nxnPSX5n3y2jvuZ --output json
+
+  Expected if the program was genuinely loader-deployed:
+    Owner: BPFLoaderUpgradeab1e11111111111111111111111
+    Length: 45 + the ELF size
+

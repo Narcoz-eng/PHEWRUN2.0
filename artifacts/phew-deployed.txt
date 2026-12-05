@@ -1,0 +1,80 @@
+# LOADER-1 evidence
+#
+# PROVENANCE, stated first because it determines what this file is worth.
+#
+#   OWNER-SUPPLIED  the program-account inspection pasted by the repository
+#                   owner on 2026-12-05. Not retrieved by me, not reproduced
+#                   by me, and not re-measurable: the run #19 cluster was an
+#                   ephemeral GitHub Actions validator and no longer exists.
+#   LOCALLY DERIVED computed offline by scripts/derive-programdata.py. No RPC,
+#                   no cluster, no keys, no signing.
+#
+# This file is NOT the `artifacts/phew-account.txt` that CI run #19 produced.
+# That file was never supplied and cannot be regenerated.
+#
+
+## OWNER-SUPPLIED - the failure that explains the original evidence gap
+
+    Error: Dynamic program error: No default signer found
+
+This is why run #19's `artifacts/phew-deployed.txt` carried no ProgramData
+information, and it is a tooling problem rather than a protocol one.
+
+`solana program show` resolves a default signer (`~/.config/solana/id.json`)
+even for a read-only query, because it constructs a fee payer. A clean CI
+runner has no default keypair, so the command fails before printing anything -
+including the ProgramData address and Authority fields that LOADER-1 needs.
+
+The workflow ran it as:
+
+    solana program show "$LOCK" > artifacts/phew-deployed.txt 2>&1 || true
+
+so the failure was captured into the file and tolerated. The `|| true` is
+correct there - the step must not gate on an informational command - but the
+consequence was that the one output capable of answering the upgrade-authority
+question was an error message, and nothing noticed.
+
+## THE FIX, which needs no keypair and no signing
+
+`solana account` performs a plain `getAccountInfo` and resolves no signer. It
+is what produced the usable program-account output above.
+
+    solana account APuAYnkC7w3RVwapgaiREPsZsCLV5nxnPSX5n3y2jvuZ
+    solana account APuAYnkC7w3RVwapgaiREPsZsCLV5nxnPSX5n3y2jvuZ --output json
+
+Expected if the program is genuinely loader-deployed:
+
+    Owner  : BPFLoaderUpgradeab1e11111111111111111111111
+    Length : 45 + len(ELF)        (45 = 4 + 8 + 1 + 32 metadata)
+
+and in the base64 data:
+
+    byte 12 == 0x00  ->  upgrade_authority_address = None
+                         => the program is IMMUTABLE on that cluster
+    byte 12 == 0x01  ->  bytes 13..45 are the authority's public key
+
+Added to the workflow as a read-only step so the next run answers sections 2-6
+without any key material. NOT YET RUN.
+
+## WHY THIS IS STILL NOT LEVEL E
+
+A genesis preload can write loader-v3 state directly. The 36-byte `Program`
+account proves the STATE SHAPE is loader-v3; it does not prove the loader's
+deployment PATH executed. `--bpf-program` was used; `solana program deploy`
+was not. Level E requires the write/finalize instructions to have actually
+run.
+
+Recorded so the distinction is not quietly lost: the earlier
+`deployment-path=upgradeable-loader` label was derived from the `Owner:` field
+alone, which was too weak a basis. The 36-byte length is a stronger basis for
+a different and narrower claim - loader-v3 state exists - and still not
+grounds for level E.
+
+## ONE CONSEQUENCE WORTH FLAGGING FOR D2
+
+If ProgramData exists on that cluster WITH an upgrade authority, then the
+program there is upgradeable by whoever holds it - most likely the validator's
+own faucet key, since nothing else signed anything. That says nothing about
+mainnet, but it does mean the test environment is not a model of an immutable
+deployment, and any D2 verification procedure that reads an upgrade authority
+must distinguish the two. Logged against LOADER-1.

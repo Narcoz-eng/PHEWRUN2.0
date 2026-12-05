@@ -1,0 +1,82 @@
+# LOADER-1 evidence
+#
+# PROVENANCE, stated first because it determines what this file is worth.
+#
+#   OWNER-SUPPLIED  the program-account inspection pasted by the repository
+#                   owner on 2026-12-05. Not retrieved by me, not reproduced
+#                   by me, and not re-measurable: the run #19 cluster was an
+#                   ephemeral GitHub Actions validator and no longer exists.
+#   LOCALLY DERIVED computed offline by scripts/derive-programdata.py. No RPC,
+#                   no cluster, no keys, no signing.
+#
+# This file is NOT the `artifacts/phew-account.txt` that CI run #19 produced.
+# That file was never supplied and cannot be regenerated.
+#
+
+## OWNER-SUPPLIED - program account inspection, 2026-12-05
+
+Program ID      : C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk
+Owner           : BPFLoaderUpgradeab1e11111111111111111111111
+Executable      : true
+Account length  : 36 bytes
+
+Also emitted by the inspecting command:
+
+    Error: Dynamic program error: No default signer found
+
+## LOCALLY DERIVED - what 36 bytes means
+
+`UpgradeableLoaderState` is a bincode-serialised enum with a u32 discriminant:
+
+    0  Uninitialized
+    1  Buffer      { authority_address: Option<Pubkey> }
+    2  Program     { programdata_address: Pubkey }        <- 4 + 32 = 36
+    3  ProgramData { slot: u64, upgrade_authority_address: Option<Pubkey> }
+
+36 bytes is exactly `Program`. Two consequences:
+
+  1. This is a genuine loader-v3 `Program` account, NOT a loader-v2
+     executable account. A loader-v2 account holds the ELF itself and would
+     be about 448,160 bytes here, not 36.
+  2. Bytes 4..36 of its data ARE a programdata_address. The pointer exists
+     by construction; its VALUE has not been read.
+
+This is strictly stronger evidence than the `Owner:` field alone, which is all
+the earlier `deployment-path=` label was based on. It is still NOT level E -
+see the bottom of this file.
+
+## LOCALLY DERIVED - the ProgramData address
+
+    find_program_address([program_id], BPFLoaderUpgradeab1e11111111111111111111111)
+
+    ProgramData : APuAYnkC7w3RVwapgaiREPsZsCLV5nxnPSX5n3y2jvuZ
+    bump        : 253
+    off-curve   : yes
+
+Equivalent to `bpf_loader_upgradeable::get_program_data_address`.
+
+CAVEAT on this derivation, stated rather than buried: the
+`find_program_address` implementation is validated - `scripts/derive-pdas.py`
+reproduces six independently published addresses exactly, and caught a wrong
+bump ordering in the process. What is NOT independently cross-checked is the
+SEED SCHEME for ProgramData specifically, against a known
+(program, programdata) pair from a real cluster. The scheme is taken from the
+loader's documented API. Treat the address as derived-and-unverified until a
+cluster read confirms it.
+
+## NOT ESTABLISHED
+
+  - Whether APuAYnkC... EXISTS.            (needs an RPC read)
+  - Its owner.                             (needs an RPC read)
+  - Its length.                            (needs an RPC read)
+  - Whether an upgrade authority is set.   (needs an RPC read)
+  - Its public key, if set.                (needs an RPC read)
+  - Whether the program is immutable.      (needs an RPC read)
+
+No cluster is reachable. `solana-test-validator` cannot start on this host:
+`Os { code: 1314, "A required privilege is not held by the client" }` - Windows
+refusing symlink creation without Developer Mode or elevation. Run #19's
+validator was ephemeral.
+
+So sections 2 to 6 of the direction are BLOCKED on an environment, not on
+effort, and the classification stays at LEVEL F.
