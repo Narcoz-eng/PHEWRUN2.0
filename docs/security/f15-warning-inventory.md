@@ -65,6 +65,36 @@ outcome we want for a production artifact. A world where these warnings
 disappeared because the features became declared-and-enabled would be strictly
 worse.
 
+**Why the features evaluate false — the exact mechanism.** Asked for
+explicitly, because "it is only a warning" is not an argument and the
+conclusion rests entirely on this being right.
+
+1. Cargo computes the enabled feature set for `phew-lock` from **our**
+   `[features]` table plus whatever a dependent requests. Nothing requests
+   `anchor-debug`, `custom-heap` or `custom-panic`, and our table does not
+   define them, so none is enabled.
+2. For each enabled feature, cargo passes `--cfg feature="<name>"` to rustc.
+   Because these three are not enabled, **those flags are never passed.**
+3. Cargo separately passes `--check-cfg 'cfg(feature, values("cpi", "default",
+   "idl-build", "no-entrypoint", "no-idl", "no-log-ix-name"))'` — our declared
+   features, and only those. That list is what rustc echoes back in the
+   warning's `expected values for feature are:` note.
+4. Anchor's macros expand to `#[cfg(feature = "anchor-debug")]` **in our
+   crate**, so the predicate is evaluated against our flags, not
+   `anchor-lang`'s. With no matching `--cfg`, the predicate is **false**.
+5. A false `cfg` predicate causes the item to be **removed during expansion,
+   before type checking and before codegen.** The guarded code does not reach
+   the binary. It is not compiled-and-unused; it does not exist.
+6. The warning fires at step 3/4: rustc sees a `cfg` naming a feature that is
+   not in `--check-cfg`, and reports that the condition can never be true.
+   **The warning and the safety property are the same fact** — it is telling us
+   the debug branch is unreachable.
+
+So the diagnostic is not evidence of a risk; it is evidence of the absence of
+one. The only way to make it disappear *by enabling the features* would be to
+compile the debug instrumentation **in**, which is the outcome we do not want
+in a custody program's deployable artifact.
+
 **Can it affect the artifact?** No. The guarded code is absent from the binary.
 
 **Proposed remediation.** Declare the three cfgs as expected, without enabling
@@ -112,8 +142,11 @@ breaking the build at an inconvenient moment.
 **Can it affect the artifact?** Yes. This is first-party code in the
 instruction path, so any change here changes the compiled bytes.
 
-**Proposed remediation.** Add `solana-system-interface` and switch the import.
-**Deliberately not done now** — see §3.
+**Proposed remediation.** Add `solana-system-interface` and switch the
+import. **Full proposal, with the dependency analysis, the byte-neutrality
+prediction and the verification procedure:**
+[`f15-system-instruction-remediation.md`](f15-system-instruction-remediation.md).
+**Deliberately not applied** — see §3 and that document's §5.
 
 **Regression test required.** The existing lock/redeem SOL-transfer coverage
 already exercises this path; the meaningful addition is asserting the artifact

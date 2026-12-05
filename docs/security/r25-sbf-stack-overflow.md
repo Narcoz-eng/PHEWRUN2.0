@@ -214,6 +214,81 @@ they redeem plugin-bearing assets repeatedly and read the correct owner every
 time, which is consistent with `hooked` never executing — but consistency is
 not proof either.
 
+### 10.2 Re-measured against the new artifact, 2026-12-05
+
+Recorded here **separately from the upstream source finding** in §1, because
+they are different claims about different things and conflating them is how a
+contained bug gets mistaken for a fixed one.
+
+* **§1 is a statement about `mpl-core 0.12.1`.** Three functions overflow the
+  SBF stack. That is upstream, unreported and **unchanged** by anything in this
+  repository. It is as true today as before the F-10 migration.
+* **§10.2 is a statement about one binary.** Specifically that
+  `ec991eb9e4256ed2f282ffe7729df7f9d7faedf8b0fe9c89dfb75814ca5736c7` does not
+  link those functions in.
+
+The second says nothing about the first.
+
+#### Why it was re-measured at all
+
+The previous measurement was taken against artifact `54084ac6…`, which the
+F-10 identity migration retired. Carrying a symbol-absence result forward
+across a rebuild would be assuming the thing worth checking — the link step is
+exactly where dead-stripping is decided.
+
+#### Measurement
+
+`bash scripts/check-sbf.sh`, 2026-12-05, against `ec991eb9…`:
+
+```
+== 1. forbid plugin-aware Core types on-chain ==
+   ok: only BaseAssetV1 / CpiBuilders referenced
+== 2. build ==
+   built
+== 3. stack diagnostics, cross-checked against the linked binary ==
+   warn (stripped):  ..hooked..collection..Collection..deserialize..
+   warn (stripped):  ..hooked..asset..Asset..deserialize..
+   warn (stripped):  ..hooked..plugin..registry_records_to_plugin_list..
+   checked 3 symbol(s) against 1296-symbol binary
+SBF CHECKS PASS
+```
+
+| | Old artifact `54084ac6…` | New artifact `ec991eb9…` |
+|---|---|---|
+| Overflow diagnostics emitted | 3 | **3 — identical offsets** (+144/+8/+48) |
+| Symbols present in linked binary | 0 of 3 | **0 of 3** |
+| Unstripped symbol count | 1,296 | **1,296** |
+| Source ban | ok | **ok** |
+| Gate result | PASS | **PASS** |
+
+The three symbols are checked against the **unstripped**
+`target/sbpf-solana-solana/release/phew_lock.so`, not the deployed `.so` — the
+latter has 0 symbols in total, so every query against it returns zero and
+proves nothing. That false start is recorded in `mpl-core-stack-analysis.md`
+§3.1 and the distinction still matters.
+
+#### What this does NOT do
+
+**It does not close R25, and it does not advance a single closure criterion.**
+Re-stating the table above with this measurement applied:
+
+| # | Criterion | Status after 2026-12-05 |
+|---|---|---|
+| **R25-a** | reported upstream | ❌ **still not done** — unchanged |
+| **R25-b** | runtime proof at level F | ❌ **still static evidence.** §10.1's limitation is untouched: a function inlined rather than eliminated leaves no symbol while still executing. Implausible here, and still not proof. |
+| **R25-c** | ban + reachability green on the audited artifact | ✅ now green on **this** artifact specifically |
+| **R25-d** | exact version pin | ✅ unchanged |
+| **R25-e** | upstream fix or documented decision | ❌ blocked on R25-a |
+
+Only **R25-c** moved, and only in the narrow sense that it now refers to the
+current binary rather than a retired one. **R25 remains `MITIGATED`.**
+
+A future refactor reaching for `mpl_core::Asset` or `mpl_core::Collection`
+would link the overflowing code in, and the CI guard would fail the build —
+because it is a reachability test against the linked binary, not an allow-list
+of known-bad symbols. That property is the mitigation, and it survived the
+migration intact.
+
 ## 11. Test plan for closure
 
 | Test | Level | Exists? |
