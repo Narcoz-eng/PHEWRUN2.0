@@ -388,6 +388,59 @@ def check_artifact_provenance(doc, jobs, problems):
                 "CI-2: the negative SBF test does not resolve its target "
                 "directory with `pwd -P`, so a symlink back to the production "
                 "target would go undetected.")
+        # Each of these matches the EXECUTABLE form - the assignment, the
+        # test, the case pattern - never the identifier. Three earlier
+        # versions of checks in this file were satisfied by an echo, an error
+        # message and a mkdir mentioning the same names.
+
+        # The three containment relationships must ALL be rejected. The
+        # production-inside-negative direction was missing until review.
+        if '[ "$NEG_TARGET" != "$PROD_TARGET" ]' not in ng:
+            problems.append(
+                "CI-2: the negative SBF test does not reject identical target "
+                "directories (the `identical` comparison is missing).")
+        # A containment test is the case SUBJECT plus the PATTERN. Checking
+        # the pattern alone let a mutation of the subject through - the fourth
+        # time a fragment-matching check in this file proved hollow.
+        neg_in_prod = ('case "$NEG_TARGET" in', '"$PROD_TARGET"/*)')
+        prod_in_neg = ('case "$PROD_TARGET" in', '"$NEG_TARGET"/*)')
+
+        if not all(frag in ng for frag in neg_in_prod):
+            problems.append(
+                "CI-2: the negative SBF test does not reject a "
+                "negative-inside-production target (needs both %r and %r). "
+                "The trailing `/` in the pattern is what makes it a "
+                "path-boundary test rather than a string prefix."
+                % neg_in_prod)
+        if not all(frag in ng for frag in prod_in_neg):
+            problems.append(
+                "CI-2: the negative SBF test does not reject a "
+                "production-inside-negative target (needs both %r and %r). "
+                "Containment must be rejected in BOTH directions; checking one "
+                "proves nothing about the other." % prod_in_neg)
+
+        # Empty resolved paths would make every comparison vacuously true.
+        if '[ -n "$PROD_TARGET" ]' not in ng or '[ -n "$NEG_TARGET" ]' not in ng:
+            problems.append(
+                "CI-2: the negative SBF test does not assert its resolved "
+                "target paths are non-empty. An empty value makes the "
+                "containment comparisons vacuously pass.")
+
+        # A worktree that was not created would send the gate into the
+        # production workspace - the defect the step exists to prevent.
+        if 'git worktree add --detach "$NEG" HEAD || {' not in ng:
+            problems.append(
+                "CI-2: worktree creation failure is not explicitly handled. "
+                "If the worktree is absent the gate runs in the production "
+                "workspace.")
+
+        # The worktree must be the commit under test, and say so.
+        if 'git -C "$NEG" rev-parse HEAD' not in ng:
+            problems.append(
+                "CI-2: the negative SBF test does not record the worktree "
+                "commit, so there is no evidence it tested the intended "
+                "source.")
+
         if "git worktree add" not in ng:
             problems.append(
                 "CI-2: the negative SBF test does not create an isolated git "

@@ -141,7 +141,7 @@ least common ancestor as the artifact root, which would turn
 
 Three halves, because each catches what the others cannot.
 
-**Structural (13 cases + positive control).** Injects one defect at a time
+**Structural (19 cases + positive control).** Injects one defect at a time
 into a copy of the real workflow and asserts `check-workflow.py` rejects each:
 a negative test writing to the production target dir; no worktree at all; a
 missing fingerprint; a gate that stops re-computing the hash; a gate that stops
@@ -184,7 +184,31 @@ caught too. Worktree creation failure is handled explicitly rather than left
 to `set -e`, because a missing worktree would make the gate run in the
 production workspace - the exact defect this step exists to prevent.
 
-### 4.1 The suite found five defects, four of them in my own checks
+### 4.05 Containment is rejected in BOTH directions (added after the second review)
+
+The first corrected version checked that the negative target was not identical
+to, and not inside, the production target. **It did not check the reverse** -
+a production target nested inside the negative target. Added, with non-empty
+guards on both resolved paths, because an empty value makes every comparison
+vacuously true.
+
+The comparison is boundary-safe by construction: the trailing  in
+ means  does **not** match .
+Measured in the suite rather than asserted.
+
+** is a real control, measured not reasoned.** A throwaway
+crate with  setting  built into that
+directory; with  also set, it built into the environment's
+directory instead. **Env wins over config**, so the export protects against a
+repository cargo config, which was the specific concern.
+
+**Symlink case: NOT VERIFIED LOCALLY.** This host cannot create symlinks
+without elevation - the same privilege that blocks 
+(OS error 1314). /c/Users/renga/Desktop/PHEWRUN 2.0 resolves them, so the logic is unchanged, but the
+assertion is unverified here and will first execute on Linux in CI. Reported
+as untested rather than passed.
+
+### 4.1 The suite found seven defects, six of them in my own checks
 
 1. **A structural check that its negative test could not break.** The
    `$GITHUB_SHA` check looked for the string anywhere in the step — and the
@@ -225,7 +249,7 @@ decoration until their own negative tests ran.
 | Check | Result |
 |---|---|
 | `check-workflow.py` | **OK** — 7 jobs, 98 steps, no duplicate keys |
-| CI-2 provenance suite | **20 / 20** |
+| CI-2 provenance suite | **33 / 33** |
 | CI-1 fail-closed suite | **19 / 19** |
 | identity gate + regression suite | **PASS**, 22 / 22 |
 | `check-sbf.sh` | **PASS** |

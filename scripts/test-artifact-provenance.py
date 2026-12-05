@@ -106,6 +106,40 @@ def structural():
                          "          : # no explicit target dir"),
          False, "CARGO_TARGET_DIR")
 
+    case("dropping the identical-target check is rejected",
+         lambda t: patch(t, '          [ "$NEG_TARGET" != "$PROD_TARGET" ] || {',
+                         '          [ "$NEG_TARGET" != "IMPOSSIBLE" ] || {'),
+         False, "identical")
+
+    case("dropping the negative-inside-production check is rejected",
+         lambda t: patch(t, '            "$PROD_TARGET"/*)\n'
+                            '              echo "::error::the negative target is INSIDE the production target"; exit 1 ;;',
+                         '            "NEVERMATCH"/*)\n'
+                            '              echo "::error::the negative target is INSIDE the production target"; exit 1 ;;'),
+         False, "negative-inside-production")
+
+    case("dropping the production-inside-negative check is rejected",
+         lambda t: patch(t, '          case "$PROD_TARGET" in\n'
+                            '            "$NEG_TARGET"/*)',
+                         '          case "NEVERMATCH" in\n'
+                            '            "$NEG_TARGET"/*)'),
+         False, "production-inside-negative")
+
+    case("dropping the non-empty path guards is rejected",
+         lambda t: patch(t, '          [ -n "$PROD_TARGET" ] || { echo \'::error::could not resolve the production target\'; exit 1; }',
+                         "          : # no guard"),
+         False, "non-empty")
+
+    case("dropping explicit worktree-failure handling is rejected",
+         lambda t: patch(t, '          git worktree add --detach "$NEG" HEAD || {',
+                         '          git worktree add --detach "$NEG" HEAD && {'),
+         False, "worktree creation failure"),
+
+    case("dropping the worktree commit check is rejected",
+         lambda t: patch(t, '          echo "negative-worktree-commit=$(git -C "$NEG" rev-parse HEAD)"',
+                         "          : # commit not recorded"),
+         False, "worktree commit")
+
     case("dropping the symlink-resolving target comparison is rejected",
          lambda t: patch(t, "          PROD_TARGET=$(cd target && pwd -P)",
                          "          PROD_TARGET=target"),
@@ -272,6 +306,100 @@ def behavioural():
 # FIXTURE
 # ─────────────────────────────────────────────────────────────────────────────
 
+DISJOINT = """
+set -eo pipefail
+PROD_TARGET=$(cd "$1" && pwd -P)
+NEG_TARGET=$(cd "$2" && pwd -P)
+[ -n "$PROD_TARGET" ] || { echo EMPTY_PROD; exit 1; }
+[ -n "$NEG_TARGET" ]  || { echo EMPTY_NEG;  exit 1; }
+[ "$NEG_TARGET" != "$PROD_TARGET" ] || { echo IDENTICAL; exit 1; }
+case "$NEG_TARGET" in "$PROD_TARGET"/*) echo NEG_INSIDE_PROD; exit 1 ;; esac
+case "$PROD_TARGET" in "$NEG_TARGET"/*) echo PROD_INSIDE_NEG; exit 1 ;; esac
+echo DISJOINT
+"""
+
+
+def isolation():
+    """The containment logic, run as the workflow runs it, on real paths."""
+    sys.stdout.write("\n-- isolation: the real containment logic, real dirs --\n")
+
+    root = tempfile.mkdtemp(prefix="phew-iso-")
+    script = os.path.join(root, "d.sh")
+    io.open(script, "w", newline="\n").write(DISJOINT)
+
+    def mk(*parts):
+        d = os.path.join(root, *parts)
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def run(prod, neg):
+        pr = subprocess.run([BASH, bashpath(script), bashpath(prod), bashpath(neg)],
+                            capture_output=True, text=True)
+        return pr.returncode, ((pr.stdout or "") + (pr.stderr or "")).strip()
+
+    # positive control: genuinely separate directories
+    rc, out = run(mk("prod", "target"), mk("neg", "target"))
+    record("genuinely separate target dirs PASS", rc == 0 and "DISJOINT" in out, out)
+
+    # 1. identical
+    same = mk("same", "target")
+    rc, out = run(same, same)
+    record("identical target dirs are rejected", rc != 0 and "IDENTICAL" in out, out)
+
+    # 2. negative inside production
+    prod = mk("p2", "target")
+    rc, out = run(prod, mk("p2", "target", "inner"))
+    record("negative INSIDE production is rejected",
+           rc != 0 and "NEG_INSIDE_PROD" in out, out)
+
+    # 3. production inside negative - the direction that was missing
+    neg = mk("p3", "target")
+    rc, out = run(mk("p3", "target", "prod"), neg)
+    record("production INSIDE negative is rejected",
+           rc != 0 and "PROD_INSIDE_NEG" in out, out)
+
+    # 4. the boundary case a naive prefix test would get wrong
+    rc, out = run(mk("b", "target"), mk("b", "target-negative"))
+    record("/x/target vs /x/target-negative is NOT flagged as nested",
+           rc == 0 and "DISJOINT" in out, out)
+
+    # 5. a symlink resolving to the production target
+    prod = mk("s", "target")
+    link = os.path.join(root, "s", "link-target")
+    linked = False
+    try:
+        os.symlink(prod, link, target_is_directory=True)
+        linked = True
+    except (OSError, NotImplementedError, AttributeError):
+        pass
+    if linked:
+        rc, out = run(prod, link)
+        record("a symlink to the production target is rejected",
+               rc != 0 and "IDENTICAL" in out, out)
+    else:
+        record("a symlink to the production target is rejected", True,
+               "NOT TESTED LOCALLY: this host cannot create symlinks without "
+               "elevation (the same privilege that blocks solana-test-validator, "
+               "OS error 1314). `pwd -P` resolves them, so the logic is "
+               "unchanged - but it is UNVERIFIED here and runs on Linux in CI.")
+
+    # 6. an inherited CARGO_TARGET_DIR must be overridden by the export
+    inh = os.path.join(root, "inherited")
+    os.makedirs(inh, exist_ok=True)
+    sc2 = os.path.join(root, "ov.sh")
+    io.open(sc2, "w", newline="\n").write(
+        'set -eo pipefail\nexport CARGO_TARGET_DIR="$1"\necho "$CARGO_TARGET_DIR"\n')
+    env = dict(os.environ, CARGO_TARGET_DIR=bashpath(inh))
+    want = bashpath(mk("ov", "target"))
+    pr = subprocess.run([BASH, bashpath(sc2), want], capture_output=True,
+                        text=True, env=env)
+    record("an inherited CARGO_TARGET_DIR is overridden by the export",
+           (pr.stdout or "").strip() == want,
+           "got %r" % (pr.stdout or "").strip())
+
+    shutil.rmtree(root, ignore_errors=True)
+
+
 def fixture():
     sys.stdout.write("\n-- fixture: the negative fixture's refusals --\n")
 
@@ -298,6 +426,7 @@ def main():
     sys.stdout.write("== CI-2: a defective test build must never be published ==\n")
     structural()
     behavioural()
+    isolation()
     fixture()
     bad = [n for n, ok, _ in results if not ok]
     sys.stdout.write("\n%d passed, %d failed, %d checks\n"

@@ -233,17 +233,38 @@ jobs:
           echo "negative-CARGO_TARGET_DIR=$CARGO_TARGET_DIR"
 
           # And prove it points somewhere else, resolving symlinks.
-          PROD_TARGET=$(cd target && pwd -P)
           mkdir -p "$CARGO_TARGET_DIR"
+
+          # Canonical paths. Resolution failure stops the gate: an empty value
+          # would make every comparison below vacuously true.
+          PROD_TARGET=$(cd target && pwd -P)
           NEG_TARGET=$(cd "$CARGO_TARGET_DIR" && pwd -P)
+          [ -n "$PROD_TARGET" ] || { echo '::error::could not resolve the production target'; exit 1; }
+          [ -n "$NEG_TARGET" ] || { echo '::error::could not resolve the negative target'; exit 1; }
           echo "production-target=$PROD_TARGET"
           echo "negative-target=$NEG_TARGET"
+
+          # The two directories must be DISJOINT, not merely differently
+          # named, and all three relationships are rejected:
+          #   1. identical
+          #   2. negative inside production
+          #   3. production inside negative   <- was missing
+          #
+          # The trailing "/" in each pattern is what makes this a path-boundary
+          # comparison rather than a string prefix: /work/target-negative does
+          # NOT match /work/target/*, which a naive prefix test would wrongly
+          # flag as nested.
           [ "$NEG_TARGET" != "$PROD_TARGET" ] || {
             echo "::error::the negative build target resolves to the PRODUCTION target directory"; exit 1; }
           case "$NEG_TARGET" in
             "$PROD_TARGET"/*)
               echo "::error::the negative target is INSIDE the production target"; exit 1 ;;
           esac
+          case "$PROD_TARGET" in
+            "$NEG_TARGET"/*)
+              echo "::error::the production target is INSIDE the negative target"; exit 1 ;;
+          esac
+          echo "target-directories-disjoint=yes"
 
           python3 scripts/ci2-negative-fixture.py "$NEG"
 
