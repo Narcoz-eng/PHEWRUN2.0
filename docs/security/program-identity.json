@@ -92,7 +92,6 @@
     "embedded_identity_occurrences": 1,
     "build_command": "cargo build-sbf",
     "clean_builds_compared": 4,
-    "reproducible": true,
     "built_at": "2026-12-05",
     "toolchain": {
       "host_rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
@@ -102,7 +101,12 @@
       "platform_tools": "v1.52"
     },
     "throwaway_build_keypair": "HpeU4A5NxEsqfbAva8C4czKb4RK8ScjC6yVAoUBtRSGk",
-    "throwaway_build_keypair_note": "cargo build-sbf regenerated this after `cargo clean` deleted the previous one (2aczuNTKm5sT...). Public address only, recorded to make a point rather than to be used: the address changed because the file is disposable, which is exactly why it was rejected as a protocol identity, and exactly why the gate's keypair check cannot be mandatory in CI. It has no relationship to the owner-held identity."
+    "throwaway_build_keypair_note": "cargo build-sbf regenerated this after `cargo clean` deleted the previous one (2aczuNTKm5sT...). Public address only, recorded to make a point rather than to be used: the address changed because the file is disposable, which is exactly why it was rejected as a protocol identity, and exactly why the gate's keypair check cannot be mandatory in CI. It has no relationship to the owner-held identity.",
+    "deterministic_on_build_host": true,
+    "reproducible_across_hosts": false,
+    "reproducibility_note": "DISPROVED 2026-12-05 by CI run #19, which built 5db73c4abf9081de5f499b577b10a3a37689e12e7146695bb6b5cbb2ed111630 from the same commit 20c1f61 with the same Cargo.lock, cargo build-sbf 3.1.14, platform-tools v1.52 and rustc 1.100.1. The four agreeing local builds measured determinism on ONE host, not reproducibility; the earlier 'reproducible: true' overstated that. A confirmed contributor is the directory separator embedded in core::panic::Location strings (Windows writes programs\\\\phew-lock\\\\src\\\\lib.rs where Linux writes '/'), but flipping those 40 bytes yields a third hash, so it is not the whole explanation and the remainder is undiagnosed without the CI binary. See docs/security/run-19-evidence.md section B.",
+    "ci_artifact_sha256": "5db73c4abf9081de5f499b577b10a3a37689e12e7146695bb6b5cbb2ed111630",
+    "ci_artifact_note": "Built by GitHub Actions run #19 on ubuntu-latest from commit 20c1f61. This is the artifact that carries level-F validator evidence (a1-a13 and 40 further scenarios, all passing). It is NOT approved either, and it is not the artifact recorded in candidate_sha256 above. Two artifacts from one commit is itself the open issue."
   },
   "historical_artifact": {
     "sha256": "54084ac6dc440b53aeadd39a95b9ec78b2b175911fff2e3afe824fb367e9ecc3",

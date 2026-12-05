@@ -188,7 +188,8 @@ the boundary of "consolidate where technically safe".
 |---|---|
 | **Build 1 SHA-256** | `ec991eb9e4256ed2f282ffe7729df7f9d7faedf8b0fe9c89dfb75814ca5736c7` |
 | **Build 2 SHA-256** | `ec991eb9e4256ed2f282ffe7729df7f9d7faedf8b0fe9c89dfb75814ca5736c7` |
-| **Reproducible** | **yes — byte-identical** (`cmp` clean, not only equal hashes) |
+| **Deterministic on this host** | **yes — byte-identical** (`cmp` clean, not only equal hashes), 4 builds |
+| **Reproducible across hosts** | ❌ **NO — disproved by CI run #19.** Linux built `5db73c4abf9081de5f499b577b10a3a37689e12e7146695bb6b5cbb2ed111630` from this same commit. See the correction below and [`run-19-evidence.md`](run-19-evidence.md) §B. |
 | Clean builds compared | **4** (two by hand, two more by `check-artifact.sh`) |
 | Size | 448,160 bytes (was 447,872) |
 | Build command | `cargo build-sbf` |
@@ -199,6 +200,30 @@ the boundary of "consolidate where technically safe".
 Toolchain: rustc 1.100.1 (20ddd0171 2026-11-25) · cargo 1.100.1 ·
 solana-cli 3.1.14 (Agave, src:ca2c682f) · solana-cargo-build-sbf 3.1.14 ·
 platform-tools v1.52.
+
+### 5.0 Correction, 2026-12-05: I used the wrong word
+
+This section originally said **"Reproducible — yes"** on the strength of four
+clean builds. All four were on **this machine**. That measures **determinism on
+a single host**, which is strictly weaker than **reproducibility**, and I
+reported the weaker measurement under the stronger word.
+
+CI run #19 built `5db73c4abf9081de5f499b577b10a3a37689e12e7146695bb6b5cbb2ed111630`
+from commit `20c1f61` — the same commit, the same `Cargo.lock`, the same
+`cargo build-sbf`, the same `platform-tools v1.52` and the same
+`rustc 1.100.1`. The artifacts differ.
+
+A confirmed contributor is embedded path separators: the Windows build writes
+`programs\phew-lock\src\lib.rs` into `core::panic::Location` strings where
+Linux writes `/`. Flipping those 40 bytes in a copy produces a **third** hash,
+so that is a real difference and an incomplete explanation. The remainder is
+undiagnosed without the CI binary.
+
+**Consequence for the owner's decision:** a host-deterministic build cannot be
+independently verified by an auditor on their own machine, which is most of the
+reason to record an artifact hash at all. Everything in §5 below describes
+`ec991eb9…` accurately; what it does not describe is a binary anyone else can
+reproduce.
 
 ### 5.1 The artifact is NOT approved
 
@@ -254,6 +279,24 @@ stay opt-in rather than mandatory.
 
 No test was weakened, skipped, deleted or loosened to obtain a pass. Two
 identity-gate cases were *corrected* — see §7.
+
+### 6.0 Superseded, 2026-12-05: level F WAS established — for a different artifact
+
+CI run #19 executed `a1`–`a13` and 40 further scenarios against a real
+`solana-test-validator` 3.1.14, with the new Program ID, **all passing**.
+§6.1 below, written when no validator could be reached, is retained as the
+record of that state.
+
+The catch is in §B of [`run-19-evidence.md`](run-19-evidence.md): those tests
+ran against the **CI-built `5db73c4a…`**, not `ec991eb9…`. By this project's
+own rule — *tests executed against a different artifact do not establish that
+this artifact passes* — level F now attaches to `5db73c4a…` and **not** to the
+artifact recorded in `program-identity.json`.
+
+One result does carry across: `f2` printed the live `config` PDA as
+`2hws6GTCBkjYVk23S1VggWAd7PkL1CH8CAMoxdXqJJxz`, exactly what
+`scripts/derive-pdas.py` derives offline. That depends only on the declared
+Program ID, so it holds for any artifact declaring `C1Hcck…`.
 
 ### 6.1 Level F was not re-established, and I am not claiming it
 
