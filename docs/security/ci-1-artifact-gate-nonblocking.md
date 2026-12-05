@@ -177,12 +177,167 @@ defect arrived.
 
 ---
 
-## 5. Status
+## 5. Remediation applied, 2026-12-05
 
-`OPEN`. Diagnosed, measured and proposed; **not fixed**, because the fix
-touches `.github/workflows/verify.yml` while run #19 is still validating
-`ec991eb9…`. Applying it mid-run would change the workflow under a run already
-in progress and would require authorization and a push.
+Run #19 completed (all six jobs green) before anything here was touched.
 
-**Recommended:** apply §3.1, §3.2 and §3.3 together in the same commit as the
-F-15/F-17 batch, after run #19's evidence is in hand.
+### 5.1 The fail-closed default
+
+```yaml
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+```
+
+Workflow-level, so all six jobs inherit it. Verified beforehand that **no step
+or job overrides `shell:`** — `grep -n "shell:" verify.yml` returned nothing —
+so there is no step the default fails to reach. The 16 `uses:` steps are
+actions, not shells, and are unaffected.
+
+**A detail worth recording:** writing `shell: bash` would also have fixed this,
+because Actions expands an explicit `shell: bash` to
+`bash --noprofile --norc -eo pipefail {0}`. The unsafe form is the one you get
+by **not specifying a shell at all**. The bug was an omission, not a wrong
+value. The full command line is spelled out anyway so the guarantee is visible
+rather than inherited from a default that could change.
+
+### 5.2 Ten steps had their tolerance made explicit — the part that makes §5.1 safe
+
+A global `pipefail` is not a no-op, and assuming it is would have been the
+mistake. Ten `run:` steps **relied** on the exit code being discarded:
+
+| Steps | Pattern | Why they tolerate failure |
+|---|---|---|
+| 7 × `npm test` / `npm run test:*` piped to `tee` | `npm … 2>&1 \| tee /tmp/x.log` | each is followed by a parsed-count assertion that emits a precise `::error::` annotation and sets the exit code |
+| 2 × `psql … -f …_test.sql` piped to `tee` | `ON_ERROR_STOP=1` makes psql exit nonzero on a SQL error | the real gate is the following `grep -c PASS` threshold |
+| 1 × the aftermath count query | four `SELECT count(*)` into `tee` | the step parses the output afterwards |
+
+Under `pipefail` every one of those would have aborted **at the pipe**, before
+its assertion ran — still red, but with a raw shell failure instead of the
+designed annotation. So each now carries an explicit `|| true`.
+
+That preserves today's behaviour exactly **and states an intent that was
+previously accidental**: these steps tolerate the command's exit code because
+they assert on its output instead. Previously that only worked because
+`pipefail` happened to be off.
+
+**Net behavioural change: exactly one step** — the artifact gate, which is the
+defect.
+
+#### 5.2a One step deliberately left to gain fail-fast
+
+`cargo build --tests --locked 2>&1 | tee …/harness-build.log` (validator step
+12) has **no** `|| true`. If the harness cannot build, failing at the build is
+better than failing at the scenario run that needs its binary. Declared here
+rather than hidden, because it is a behaviour change beyond the defect — a
+small, safe one, and the only one.
+
+### 5.3 Structural regression test
+
+`scripts/check-workflow.py` gained `check_fail_closed()`. It **parses the
+YAML**; it does not grep for the word `pipefail`, because the property that
+matters is the *effective* shell of each step — step override > job defaults >
+workflow defaults.
+
+It asserts:
+
+1. a workflow-level `defaults.run.shell` exists and is fail-closed;
+2. no job overrides it with something weaker;
+3. no step overrides it with something weaker;
+4. no step pipes a **critical gate** into another command under a
+   non-fail-closed shell;
+5. no critical gate is neutered with `|| true`.
+
+`_shell_is_fail_closed()` accepts the bare word `bash` (Actions' expansion
+includes both flags), requires both `-e` and `pipefail` in any custom command
+line — handling folded clusters such as `-eo` and `-euo` — and rejects `sh`
+outright, which has no `pipefail`.
+
+Duplicate-key detection and every pre-existing check are preserved.
+
+### 5.4 Behavioural regression test
+
+`scripts/test-ci-fail-closed.py` — **17 checks, 17 passed.**
+
+The behavioural half runs real shells and asserts real exit codes, reading the
+shell command line **out of the workflow** so the test cannot drift from what
+CI uses:
+
+```
+ok  the workflow declares defaults.run.shell     …bash.EXE --noprofile --norc -eo pipefail
+ok  a failing gate exits nonzero on its own                       exit 1
+ok  tee itself succeeds                                           exit 0
+ok  failing gate | tee STILL fails under the declared shell       exit 1
+ok  the gate's output still reaches the log                       tee is not bypassed
+ok  passing gate | tee still succeeds                             exit 0
+ok  the UNSAFE shell (bash -e) would have passed it               exit 0 - this is CI-1
+```
+
+The last line is the defect, reproduced on purpose: **it is what makes this
+suite fail if `pipefail` is ever removed.** A suite that only tested the fixed
+form would pass just as happily against the broken workflow.
+
+The structural half injects **nine** separate defects into a copy of the real
+workflow and asserts `check-workflow.py` rejects each, plus a positive control
+on the unmodified file. All in temp directories; the working tree is never
+modified.
+
+Uses a **controlled fixture** throughout. The real artifact gate is never made
+to fail on purpose.
+
+#### 5.4a The suite caught a defect in itself
+
+The first run was 13/17, with four behavioural failures including the
+nonsensical *"tee itself succeeds — exit 1"*. Cause: on Windows,
+`subprocess` uses `CreateProcess`, which searches `System32` **before** `PATH`,
+and `System32\bash.exe` is the **WSL launcher**. With no WSL distribution
+installed it printed *"Windows Subsystem for Linux has no installed
+distributions"* as UTF-16 and exited 1. Every probe was failing for a reason
+that had nothing to do with `pipefail`.
+
+Fixed by resolving `shutil.which("bash")` and passing the absolute path.
+
+Worth recording for the same reason as the other four entries in this family:
+it is a **fifth** case of a mechanism, not a logic error, producing a wrong
+answer from a correct-looking check — and this time in the very test written to
+catch the fourth.
+
+### 5.5 CI wiring
+
+A new step in the `audit` job, immediately after the workflow validator:
+
+```yaml
+      - name: CI-1 regression suite (a failed gate must fail its step)
+        run: python3 scripts/test-ci-fail-closed.py
+```
+
+`scripts/test-ci-fail-closed.py` was added to the tracked-security-tooling
+guard, so a future `.gitignore` rule cannot silently remove it. The workflow is
+now **6 jobs, 87 steps**, no duplicate keys.
+
+---
+
+## 6. Status against the acceptance criteria
+
+The owner set five conditions. Four are met locally; the fifth needs a push.
+
+| # | Criterion | Status |
+|---|---|---|
+| 1 | structural workflow validation passes | ✅ `check-workflow.py` OK, 6 jobs / 87 steps |
+| 2 | behavioural regression test passes | ✅ 17/17 |
+| 3 | **a real Actions run executes the corrected workflow** | ❌ **requires a push — not authorized** |
+| 4 | a deliberately failing fixture proves propagation | ✅ §5.4, controlled fixture |
+| 5 | no critical gate can report success when its check fails | ✅ asserted structurally for 7 named gates |
+
+**CI-1 is therefore `IMPLEMENTED` and locally `TESTED`, not accepted.**
+Criterion 3 cannot be satisfied from this machine, and the owner's standing
+instruction is no further push without authorization.
+
+Note also what the next CI run will do: with the fix in place, the artifact
+integrity gate **will fail** the `validator` job, because `ec991eb9…` is
+deliberately unapproved. **That is the fix working.** It is the expected and
+correct outcome, and it should not be mistaken for a broken workflow — the same
+situation the identity gate was in before F-10 was resolved.
+
+Commit: recorded in the final report. CI run proving remediation: **pending
+authorization.**

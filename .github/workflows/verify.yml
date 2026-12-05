@@ -18,6 +18,33 @@ on:
   pull_request:
   workflow_dispatch:
 
+# ── CI-1: every `run:` step is fail-closed ──────────────────────────────
+#
+# Without this, GitHub Actions runs `run:` blocks as `bash -e {0}` - `set -e`
+# but NOT `pipefail`. In a pipeline the shell's status is the LAST command's,
+# so `gate | tee log` reports tee's success and the gate's verdict is
+# discarded. Measured:
+#
+#   bash -e -c 'gate | tee log'                  -> exit 0   <-- step passes
+#   bash -e -c 'set -o pipefail; gate | tee log' -> exit 1
+#
+# That is how run #19 reported `success` for the artifact integrity gate
+# while the gate was failing against the pre-migration baseline. CI-1.
+#
+# Note what the bug actually was: writing `shell: bash` explicitly would
+# ALSO have fixed it, because Actions runs an explicit `shell: bash` as
+# `bash --noprofile --norc -eo pipefail {0}`. The unsafe form is the one you
+# get by not specifying a shell at all. Spelled out in full here so the
+# guarantee is visible rather than inherited.
+#
+# FOURTH time a mechanism rather than a logic error defeated a gate in this
+# project, after ANSI colour codes, CRLF and yaml.safe_load accepting
+# duplicate keys - and the second to produce a false PASS. Asserted
+# structurally by scripts/check-workflow.py so it cannot regress.
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+
 env:
   SOLANA_VERSION: "3.1.14"
   ANCHOR_VERSION: "0.31.2"
@@ -63,7 +90,7 @@ jobs:
       - name: unit tests
         run: |
           set -o pipefail
-          npm test 2>&1 | tee /tmp/unit.log
+          npm test 2>&1 | tee /tmp/unit.log || true
           p=$(grep -oE '^. pass [0-9]+' /tmp/unit.log | grep -oE '[0-9]+' || echo 0)
           f=$(grep -oE '^. fail [0-9]+' /tmp/unit.log | grep -oE '[0-9]+' || echo 1)
           echo "backend unit: $p passed, $f failed"
@@ -381,7 +408,7 @@ jobs:
       - name: wallet authentication end-to-end (R-02)
         run: |
           set -o pipefail
-          npm run test:auth 2>&1 | tee /tmp/auth.log
+          npm run test:auth 2>&1 | tee /tmp/auth.log || true
           p=$(grep -oE '^. pass [0-9]+' /tmp/auth.log | grep -oE '[0-9]+' || echo 0)
           f=$(grep -oE '^. fail [0-9]+' /tmp/auth.log | grep -oE '[0-9]+' || echo 1)
           echo "auth e2e: $p passed, $f failed"
@@ -400,7 +427,7 @@ jobs:
         working-directory: backend
       - name: runtime role assertions + SECURITY DEFINER audit
         run: |
-          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"                -f drizzle/tests/0006_runtime_role_test.sql 2>&1 | tee /tmp/role.log
+          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"                -f drizzle/tests/0006_runtime_role_test.sql 2>&1 | tee /tmp/role.log || true
           n=$(grep -c 'PASS' /tmp/role.log || true)
           echo "runtime-role assertions passed: $n"
           test "$n" -ge 8 || { echo "::error::expected >=8 role assertions, got $n"; exit 1; }
@@ -412,7 +439,7 @@ jobs:
       - name: runtime role escape attempts, from the restricted connection
         run: |
           set -o pipefail
-          npm run test:role 2>&1 | tee /tmp/rolets.log
+          npm run test:role 2>&1 | tee /tmp/rolets.log || true
           p=$(grep -oE '^. pass [0-9]+' /tmp/rolets.log | grep -oE '[0-9]+' || echo 0)
           f=$(grep -oE '^. fail [0-9]+' /tmp/rolets.log | grep -oE '[0-9]+' || echo 1)
           echo "runtime role tests: $p passed, $f failed"
@@ -425,7 +452,7 @@ jobs:
       - name: HTTP authentication integration
         run: |
           set -o pipefail
-          npm run test:http 2>&1 | tee /tmp/http.log
+          npm run test:http 2>&1 | tee /tmp/http.log || true
           p=$(grep -oE '^. pass [0-9]+' /tmp/http.log | grep -oE '[0-9]+' || echo 0)
           f=$(grep -oE '^. fail [0-9]+' /tmp/http.log | grep -oE '[0-9]+' || echo 1)
           echo "http tests: $p passed, $f failed"
@@ -435,7 +462,7 @@ jobs:
 
       - name: authorization model tests (isolation, nonce replay, least privilege)
         run: |
-          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"                -f drizzle/tests/0004_authz_test.sql 2>&1 | tee /tmp/authz.log
+          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL"                -f drizzle/tests/0004_authz_test.sql 2>&1 | tee /tmp/authz.log || true
           n=$(grep -c 'PASS' /tmp/authz.log || true)
           echo "authz assertions passed: $n"
           test "$n" -ge 14 || { echo "::error::expected >=14 authz assertions, got $n"; exit 1; }
@@ -452,7 +479,7 @@ jobs:
       - name: reconciliation against a real database
         run: |
           set -o pipefail
-          npm run test:reconcile 2>&1 | tee /tmp/recon.log
+          npm run test:reconcile 2>&1 | tee /tmp/recon.log || true
           p=$(grep -oE '^. pass [0-9]+' /tmp/recon.log | grep -oE '[0-9]+' || echo 0)
           f=$(grep -oE '^. fail [0-9]+' /tmp/recon.log | grep -oE '[0-9]+' || echo 1)
           echo "reconciliation db tests: $p passed, $f failed"
@@ -588,7 +615,7 @@ jobs:
       - name: finding lifecycle against a real database
         run: |
           set -o pipefail
-          npm run test:findings 2>&1 | tee /tmp/findings.log
+          npm run test:findings 2>&1 | tee /tmp/findings.log || true
           p=$(grep -oE '^. pass [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 0)
           f=$(grep -oE '^. fail [0-9]+' /tmp/findings.log | grep -oE '[0-9]+' || echo 1)
           echo "finding lifecycle tests: $p passed, $f failed"
@@ -598,7 +625,7 @@ jobs:
       - name: escalation lifecycle as the REAL non-superuser roles
         run: |
           set -o pipefail
-          npm run test:escalation 2>&1 | tee /tmp/escalation.log
+          npm run test:escalation 2>&1 | tee /tmp/escalation.log || true
           p=$(grep -oE '^. pass [0-9]+' /tmp/escalation.log | grep -oE '[0-9]+' || echo 0)
           f=$(grep -oE '^. fail [0-9]+' /tmp/escalation.log | grep -oE '[0-9]+' || echo 1)
           echo "escalation tests: $p passed, $f failed"
@@ -673,7 +700,7 @@ jobs:
       # held — on a credential where every one of those probes SUCCEEDS.
       - name: the preflight left no damage behind
         run: |
-          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -tA             -c "SELECT count(*) FROM pg_class WHERE relname = 'preflight_should_fail'"             -c "SELECT count(*) FROM pg_namespace WHERE nspname = 'preflight_should_fail'"             -c "SELECT count(*) FROM drizzle.__drizzle_migrations"             -c "SELECT relrowsecurity FROM pg_class WHERE relname = 'positions'"             | tee /tmp/aftermath.txt
+          psql -v ON_ERROR_STOP=1 -d "$DATABASE_URL" -tA             -c "SELECT count(*) FROM pg_class WHERE relname = 'preflight_should_fail'"             -c "SELECT count(*) FROM pg_namespace WHERE nspname = 'preflight_should_fail'"             -c "SELECT count(*) FROM drizzle.__drizzle_migrations"             -c "SELECT relrowsecurity FROM pg_class WHERE relname = 'positions'"             | tee /tmp/aftermath.txt || true
           test "$(sed -n 1p /tmp/aftermath.txt)" = "0" || { echo "::error::preflight left a table behind"; exit 1; }
           test "$(sed -n 2p /tmp/aftermath.txt)" = "0" || { echo "::error::preflight left a schema behind"; exit 1; }
           test "$(sed -n 3p /tmp/aftermath.txt)" -gt 0 || { echo "::error::preflight emptied the migration journal"; exit 1; }
@@ -711,6 +738,7 @@ jobs:
                    scripts/check-program-identity.py \
                    scripts/test-program-identity-gate.py \
                    scripts/derive-pdas.py \
+                   scripts/test-ci-fail-closed.py \
                    docs/security/artifact-baseline.json \
                    docs/security/program-identity.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
@@ -742,6 +770,21 @@ jobs:
         run: |
           python3 -m pip install --quiet pyyaml
           python3 scripts/check-workflow.py
+
+      # ── CI-1: prove a failed gate fails its step ───────────────────
+      #
+      # 17 checks. The behavioural half runs real shells and asserts real
+      # exit codes, including that the UNSAFE form (`bash -e` with a pipe)
+      # DOES let a failing gate pass - the defect, reproduced - so this
+      # suite fails if `pipefail` is ever removed from defaults.run.shell.
+      # The structural half injects nine separate defects into a copy of
+      # this workflow and asserts check-workflow.py rejects each; a
+      # validator that cannot fail is decoration.
+      #
+      # Uses a controlled fixture. The real artifact gate is never made to
+      # fail on purpose.
+      - name: CI-1 regression suite (a failed gate must fail its step)
+        run: python3 scripts/test-ci-fail-closed.py
 
       - uses: actions/setup-node@v4
         with: { node-version: "24" }

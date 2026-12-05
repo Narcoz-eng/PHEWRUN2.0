@@ -72,6 +72,145 @@ StrictLoader.add_constructor(
 )
 
 
+# ── CI-1 ──────────────────────────────────────────────────────────────────
+#
+# A `run:` step whose pipeline discards an exit code cannot fail. GitHub
+# Actions runs an unspecified shell as `bash -e {0}` - `set -e` WITHOUT
+# `pipefail` - so `gate | tee log` reports tee's status and the gate's verdict
+# is lost. That is CI-1: run #19 reported success for the artifact integrity
+# gate while the gate was failing.
+#
+# These checks parse the YAML rather than grepping for "pipefail", because the
+# property that matters is the EFFECTIVE shell of each step, which comes from
+# step override > job defaults > workflow defaults.
+
+# Gates whose verdict must reach the step's exit code. Substring match against
+# the step's `run` text.
+CRITICAL_GATES = (
+    "scripts/check-artifact.sh",
+    "scripts/check-sbf.sh",
+    "scripts/check-program-identity.py",
+    "scripts/test-program-identity-gate.py",
+    "scripts/check-crypto-backend.sh",
+    "scripts/check-workflow.py",
+    "scripts/derive-pdas.py",
+)
+
+
+def _shell_is_fail_closed(shell: object) -> bool:
+    """Does this `shell:` value give bash with -e AND pipefail?
+
+    Actions' own `shell: bash` expands to
+    `bash --noprofile --norc -eo pipefail {0}`, so the bare word is safe. A
+    custom command line must say both itself. `sh` is never accepted: it has
+    no pipefail.
+    """
+    if shell is None:
+        return False                      # unspecified => `bash -e {0}`
+    if not isinstance(shell, str):
+        return False
+    t = shell.strip()
+    if t == "bash":
+        return True
+    if not t.startswith("bash"):
+        return False                      # sh, pwsh, python, ...
+    if "pipefail" not in t:
+        return False
+    # -e may appear alone or folded into a cluster such as -eo / -euo.
+    flags = [w for w in t.split() if w.startswith("-") and not w.startswith("--")]
+    return any("e" in w.lstrip("-") for w in flags)
+
+
+def _effective_shell(doc: dict, job: dict, step: dict):
+    for src in (step, job, doc):
+        d = src.get("defaults") if src is not doc or True else None
+        # step has `shell` directly; job/workflow carry defaults.run.shell
+        if src is step:
+            if "shell" in src:
+                return src.get("shell"), "step"
+            continue
+        run = ((src.get("defaults") or {}).get("run") or {})
+        if "shell" in run:
+            return run.get("shell"), "job" if src is job else "workflow"
+    return None, "unspecified"
+
+
+def _has_pipeline(run_text: str, needle: str) -> bool:
+    """Is `needle` on a line that pipes into something else?"""
+    for line in run_text.split("\n"):
+        if needle in line and "|" in line.split(needle, 1)[1]:
+            return True
+    return False
+
+
+def check_fail_closed(doc, jobs, problems):
+    # 1. the workflow-level guarantee must exist and be fail-closed
+    wf = ((doc.get("defaults") or {}).get("run") or {})
+    if "shell" not in wf:
+        problems.append(
+            "no workflow-level `defaults.run.shell`. Without it Actions uses "
+            "`bash -e {0}` (no pipefail) and any `cmd | tee log` silently "
+            "discards cmd's exit code. This is CI-1. Add:\n"
+            "        defaults:\n          run:\n"
+            "            shell: bash --noprofile --norc -eo pipefail {0}"
+        )
+    elif not _shell_is_fail_closed(wf.get("shell")):
+        problems.append(
+            "workflow `defaults.run.shell` is %r, which is not fail-closed: it "
+            "must be bash with BOTH -e and pipefail (CI-1)." % (wf.get("shell"),)
+        )
+
+    # 2. no job or step may override it with something weaker
+    for jn, job in jobs.items():
+        jrun = ((job.get("defaults") or {}).get("run") or {})
+        if "shell" in jrun and not _shell_is_fail_closed(jrun.get("shell")):
+            problems.append(
+                "job `%s` overrides defaults.run.shell with %r, which is not "
+                "fail-closed (CI-1)." % (jn, jrun.get("shell"))
+            )
+        for i, step in enumerate(job.get("steps") or [], 1):
+            if "run" not in step:
+                continue
+            if "shell" in step and not _shell_is_fail_closed(step.get("shell")):
+                problems.append(
+                    "%s step %d (%s) sets shell %r, which is not fail-closed "
+                    "(CI-1)." % (jn, i, step.get("name", "unnamed"),
+                                 step.get("shell"))
+                )
+
+    # 3. every critical gate must be able to fail the step
+    for jn, job in jobs.items():
+        for i, step in enumerate(job.get("steps") or [], 1):
+            run = step.get("run")
+            if not isinstance(run, str):
+                continue
+            shell, origin = _effective_shell(doc, job, step)
+            closed = _shell_is_fail_closed(shell)
+            for gate in CRITICAL_GATES:
+                if gate not in run:
+                    continue
+                piped = _has_pipeline(run, gate)
+                if piped and not closed:
+                    problems.append(
+                        "%s step %d (%s) pipes the critical gate `%s` into "
+                        "another command under a shell that is not "
+                        "fail-closed (%s: %r). The gate's exit code is "
+                        "discarded and the step passes even when the gate "
+                        "fails. This is exactly CI-1."
+                        % (jn, i, step.get("name", "unnamed"), gate, origin,
+                           shell)
+                    )
+                # A gate explicitly neutered with `|| true` is never acceptable.
+                for line in run.split("\n"):
+                    if gate in line and "|| true" in line:
+                        problems.append(
+                            "%s step %d (%s) runs the critical gate `%s` with "
+                            "`|| true`, which makes it unconditionally "
+                            "advisory. Gates must be able to fail."
+                            % (jn, i, step.get("name", "unnamed"), gate)
+                        )
+
+
 def main() -> int:
     text = io.open(PATH, encoding="utf-8", newline="").read()
     problems: list[str] = []
@@ -138,6 +277,9 @@ def main() -> int:
                 f"literal integer; an empty variable here makes the guard pass "
                 f"on zero tests."
             )
+
+    # ── CI-1: gates must be able to fail ──────────────────────────────
+    check_fail_closed(doc, jobs, problems)
 
     if nits:
         print(f"NOTE  {len(nits)} unnamed `run` step(s):")
