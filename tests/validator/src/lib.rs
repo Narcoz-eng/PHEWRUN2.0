@@ -15,7 +15,7 @@
 //! ```text
 //! cargo build-sbf                               # from the repo root
 //! solana-test-validator --reset \
-//!   --bpf-program PhewLock11111111111111111111111111111111111 target/deploy/phew_lock.so \
+//!   --bpf-program C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk target/deploy/phew_lock.so \
 //!   --bpf-program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d .tmp/mpl_core.so \
 //!   --bpf-program TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb .tmp/spl_token_2022.so
 //! cd tests/validator && cargo test -- --test-threads=1

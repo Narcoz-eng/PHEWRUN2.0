@@ -272,6 +272,19 @@ Workflow validation after the change: **6 jobs, 86 steps, no duplicate keys**
 
 ## 8. Current result, in full
 
+> **Updated 2026-12-05: the gate now PASSES.** The migration to
+> `C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk` closed the one
+> failing check (`status=PROVISIONAL`). Every configuration source
+> agrees, and the artifact embeds the approved identity as 32 raw bytes,
+> 1 occurrence, at `0x606f8`. The single remaining `NOT VERIFIED` is the
+> opt-in build-keypair comparison, which is expected outside a deploy
+> ceremony — see section 4. The transcript below is the pre-migration
+> state, kept because it is the evidence that the gate could fail.
+>
+> Note what the gate still does **not** assert: that the artifact is
+> approved. `check-artifact.sh` fails against `ec991eb9…` by design.
+> The two gates are not redundant — see section 9.
+
 ```
 == program identity gate ==
   ok    program_id is canonical base58, 32 bytes   PhewLock1111…

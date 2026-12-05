@@ -36,7 +36,7 @@ pub mod token22;
 use errors::PhewError;
 use state::*;
 
-declare_id!("PhewLock11111111111111111111111111111111111");
+declare_id!("C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk");
 
 /// Tier thresholds are per-collection in the full design. Until the registry
 /// program exists this program carries a single set, recorded on the position

@@ -4,7 +4,7 @@
 disagrees about a finding's status, this file is current and the other is
 superseded.
 
-Date: 2026-12-05 · Branch `security/closure-phase` · HEAD `aee42f0`
+Date: 2026-12-05 · Branch `security/closure-phase` · HEAD `ce901fe`
 Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 
 ## Status vocabulary
@@ -37,6 +37,23 @@ proving the scenario, or the work moved to another milestone.
 
 ### F-10 — declared program ID has no obtainable private key
 
+> **MIGRATED 2026-12-05.** The declared identity is now
+> `C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk`, owner-generated,
+> owner-retained and owner-verified (**PASS**). The identity gate passes
+> for the first time; two clean builds of the new artifact are
+> byte-identical at `ec991eb9…`; all 4 PDA families were re-derived and
+> all 4 moved. Full evidence:
+> [`f10-migration-report.md`](f10-migration-report.md).
+>
+> **Still OPEN, not closed**, for three stated reasons: the new artifact
+> is **unapproved** (`--approve` withheld by the authorization, so
+> `check-artifact.sh` correctly fails); **level F was not
+> re-established** (`solana-test-validator` cannot start on this Windows
+> host — OS error 1314 — so `a1`–`a13` did NOT run and are not claimed);
+> and the identity's provenance is **owner-attested**, which no check in
+> this repository can independently confirm. Resolving F-10 made the
+> protocol no safer against any attacker — it removed a precondition.
+
 > **CRITICAL PATH as of 2026-12-03, by owner direction.** It blocks D2, which
 > blocks Design B. The direction states: *"The immediate objective is to
 > resolve F-10 and establish the final identity of Phew Run before introducing
@@ -67,7 +84,7 @@ proving the scenario, or the work moved to another milestone.
 | | |
 |---|---|
 | **Severity** | 🔴 BLOCKER |
-| **Status** | `REQUIRES_OWNER_DECISION` |
+| **Status** | `OPEN` — migrated, pending artifact approval and level F |
 | **Component** | `programs/phew-lock/src/lib.rs:39`, `Anchor.toml`, both test harnesses, CI |
 | **Description** | `declare_id!("PhewLock1111…")` is a hand-written vanity literal with no obtainable keypair. The only keypair present derives `2aczuNTKm5sT…`. The program cannot be deployed at its declared address. |
 | **Measured 2026-12-03** | `scripts/measure-program-id.py`: the declared ID is compiled into the artifact as **32 raw bytes, 1 occurrence, at offset `0x605d8`**; the deployable key's bytes appear **0 times**; neither base58 string appears as text. So the 4100 prediction is now confirmed against the binary, not only against `anchor-syn`'s source. **Do not patch those 32 bytes** — a hand-edited artifact is not reproducible by `cargo build-sbf`, which destroys the only property the artifact gate provides. |
@@ -158,8 +175,8 @@ proving the scenario, or the work moved to another milestone.
 | **O-15** | `OPEN` | `finalize_nft` Core-side effects unimplemented; LP, rarity/VRF lifecycles absent. | implemented with tests |
 | **N-3** | `BLOCKED` | `0002`/`0004`/`0005`/`0006` unapplied to Supabase. | **blocked by O-12** — staging first |
 | **R27** | `OPEN` | mpl-core is upgradeable by Metaplex; no CI job detects a hash change. | re-dump job failing on divergence |
-| **F-15** | `OPEN` | `cargo build-sbf` emits 18 warnings (12 unique); 2 are deprecations in first-party code. **Deliberately not fixed** — touching `lib.rs` changes the artifact hash for no security gain. | fix **with** the F-10 rebuild |
-| **F-17** | `OPEN` | No `security_txt`: no in-program contact for a researcher. | added with the F-10 rebuild |
+| **F-15** | `OPEN` | `cargo build-sbf` emits 18 warnings (12 unique); 2 are deprecations in first-party code. **Deliberately not fixed** — touching `lib.rs` changes the artifact hash for no security gain. | **The F-10 rebuild happened on 2026-12-05 and these were NOT fixed with it**, because the authorization was identity-only. Still 18 warnings. Now an ordinary deferred item needing its own decision, no longer waiting on anything. |
+| **F-17** | `OPEN` | No `security_txt`: no in-program contact for a researcher. | **Not added in the F-10 rebuild** — identity-only scope. Needs its own decision; adding it changes the artifact hash. |
 | **R22** | `OPEN` | Value-weighted rarity may read as a loot box. | **counsel review is a launch blocker for that feature** |
 | **R23** | `OPEN` | Transferable locked-position NFT may be a security in some jurisdictions. | counsel before mainnet |
 
@@ -291,10 +308,10 @@ proving the scenario, or the work moved to another milestone.
 
 | | |
 |---|---|
-| Blockers | **3** - F-10 `REQUIRES_OWNER_DECISION`; R1 and R25 both **`MITIGATED`** |
+| Blockers | **3** - F-10 **migrated 2026-12-05** but still `OPEN` (artifact unapproved; level F not re-established); R1 and R25 both **`MITIGATED`** |
 | High open | **13** — +EXT-1, EXT-2 (external stranding, live today, no technical fix compatible with I16) |
 | Medium/Low open | **19** — +EXT-3, EXT-4, DET-1, DET-2 |
-| `REQUIRES_OWNER_DECISION` | **4** (F-10, O-1, O-8, R13/O-9 sign-offs). EXT-1 and EXT-2 moved to `RISK_ACCEPTED_PENDING_OWNER_APPROVAL` on 2026-12-03 — conditionally accepted, **signature outstanding** |
+| `REQUIRES_OWNER_DECISION` | **3** (O-1, O-8, R13/O-9 sign-offs). F-10 left this state on 2026-12-05: the owner decided, authorized and verified, and the migration is executed — **but no finding closed.** F-10 is now `OPEN` pending artifact approval and level F. EXT-1 and EXT-2 moved to `RISK_ACCEPTED_PENDING_OWNER_APPROVAL` on 2026-12-03 — conditionally accepted, **signature outstanding** |
 | Awaiting an approval signature | **5** — EXT-1/EXT-2 acceptance (disclosure §6), D2 §8a sign-off, DET-1, DET-2 |
 | Closed this phase | 8 |
 | `RESOLVED_PENDING_REVIEW` | **12 (+S1-3)** — RES-1, RES-4, RES-5, RES-6 and SDF-02 |

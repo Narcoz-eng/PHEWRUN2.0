@@ -478,7 +478,12 @@ cd ../validator && cargo test --lib                   # 10
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**495 is the official local total**, measured 2026-12-05 (491 on 2026-12-03, plus the four `--expect` cases).
+**495 is the official local total**, unchanged by the 2026-12-05 F-10
+identity migration: the same suites ran against the new artifact with the same
+results (backend 197, LiteSVM 108, identity gate 22). `scripts/derive-pdas.py`
+adds 6 executed self-checks but is a verification script, not a test suite, so
+it is deliberately NOT counted here — inflating a test total with tooling
+checks is how a number stops meaning anything. Originally measured 2026-12-05 (491 on 2026-12-03, plus the four `--expect` cases).
 Superseded figures, kept so the trail is auditable: **434** retracted (not
 reconstructable), **418** superseded (folded 22 SQL assertions into the test
 total), **396** superseded (correct at the time, before RES-4 and R1-a),

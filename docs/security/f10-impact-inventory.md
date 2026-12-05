@@ -181,6 +181,84 @@ the direction requires.
 
 ---
 
+## Part C — re-run against the new identity, 2026-12-05
+
+The migration is executed. The owner decision required this inventory to be
+re-run against the new identity rather than assumed to carry over, and the
+earlier "no existing state" finding to be **reconfirmed** rather than cited.
+
+### C.1 The mapping, measured
+
+All four address families were re-derived by
+[`scripts/derive-pdas.py`](../../scripts/derive-pdas.py), which first
+reproduces the six previously published addresses exactly as a check on itself.
+**4 of 4 moved**, and every new address is off the ed25519 curve.
+
+| PDA | Old | New |
+|---|---|---|
+| `config` | `EcJg91o79QacTH7PJJdS43NH1qBsJPJx33fkm9buWqqp` | `2hws6GTCBkjYVk23S1VggWAd7PkL1CH8CAMoxdXqJJxz` |
+| `position` | `GGVW6XpAE2oGqm6p72oGJwBxaLNbVhsureM2ZKYD8z1g` | `9EEZU3nw1aexoPRnn57tMrgax9GKWW8yF8xPFJk492EU` |
+| `mint_allow` | `x1KAk7s8B71Led4qPe2orTskPZsGnxa8Wpu89C3peSk` | `7GuBeBAPk7s4ooSB8gy7vj1dZwjFgP7mBwTgNAxqV1gT` |
+| `vault` (ATA) | `39hCpWGLsz73Rco22fcb54UXezgtLnWPtFvjyfy4jhsK` | `3NJagd215CMY558LeGJJWhSCNkgNYk3PXhDL6NNNbJjY` |
+
+§A.1's rule held with no exceptions. §A.4 also held: discriminators, account
+layouts, error codes and event names are byte-identical, because none of them
+takes the program ID as an input — so there is no data migration, only an
+address migration.
+
+### C.2 Existing state — reconfirmed, not cited
+
+Re-checked on 2026-12-05 rather than carried forward:
+
+| Check | Result |
+|---|---|
+| `Anchor.toml` cluster | `Localnet` |
+| `HELIUS_RPC_URL` / `TRITON_RPC_URL` in `backend/.env.example` | both empty |
+| Any `ProgramData` account | none |
+| Any deployed program on any non-local cluster | none |
+| On-chain positions, vaults, collections | none |
+| User funds | **none, anywhere** |
+
+Two `mainnet` matches were examined rather than waved past, because a grep hit
+is not a finding either way:
+
+* `backend/drizzle/0002_hardening.sql:241` inserts a row
+  `(1, 'solana-mainnet', 'svm', 'https://solscan.io', true)` into the **chain
+  registry** — a lookup table of chain labels and explorer URLs. It is
+  metadata, not a connection and not a deployment.
+* `design/**/*.html` are static visual mockups with the word "mainnet-beta" in
+  display text. No code, no RPC.
+
+**Conclusion unchanged, and now re-verified: no production state and no user
+funds depended on the old identity, and none depend on the new one yet.** The
+migration therefore cost a rebuild and a re-derivation, exactly as §B.3
+predicted.
+
+### C.3 §A.5's orphaned collection — the cost that was avoided
+
+§A.5 recorded that an existing collection would be **permanently orphaned** by
+an identity change, because its only binding to the protocol is the `config`
+PDA as its mpl-core update authority, and `config` moved
+(`EcJg91o…` → `2hws6GT…`) with nobody able to sign for the old one.
+
+No collection existed, so nothing was orphaned. That is the single clearest
+vindication of sequencing F-10 before any deployment: the same change made one
+day after a production collection was minted would have been unrecoverable, and
+would have had no error message — just a collection the protocol could never
+mint into again.
+
+### C.4 What Part C does not establish
+
+That the new addresses are the ones the running program computes. The
+derivation is off-chain. The cross-check that previously tied `config` to a
+live program's own output (`coreplugins.rs`, R1-15) has **not** been re-run
+against the new identity at level F, because the validator could not be started
+on this host (`f10-migration-report.md` §6.1). The LiteSVM suites did pass
+against the new artifact at level C, which exercises the real seed constraints
+through the real compiled program — but the level-F confirmation is outstanding.
+
+---
+
 ## Evidence levels
 
 | Claim | Level | Basis |

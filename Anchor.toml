@@ -6,7 +6,7 @@ resolution = true
 skip-lint = false
 
 [programs.localnet]
-phew_lock = "PhewLock11111111111111111111111111111111111"
+phew_lock = "C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk"
 
 [provider]
 cluster = "Localnet"

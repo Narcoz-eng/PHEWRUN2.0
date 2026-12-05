@@ -710,6 +710,7 @@ jobs:
                    scripts/check-workflow.py \
                    scripts/check-program-identity.py \
                    scripts/test-program-identity-gate.py \
+                   scripts/derive-pdas.py \
                    docs/security/artifact-baseline.json \
                    docs/security/program-identity.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
@@ -802,6 +803,13 @@ jobs:
   validator:
     runs-on: ubuntu-latest
     needs: program
+    env:
+      # The ONE place this workflow names the program ID. The three steps
+      # below reference $LOCK_ID instead of repeating the literal.
+      # scripts/check-program-identity.py scans this file and fails if the
+      # value here disagrees with docs/security/program-identity.json, so
+      # CI cannot drift from the authoritative manifest.
+      LOCK_ID: C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -839,7 +847,7 @@ jobs:
       # does not, this job FAILS — it does not fall back to LiteSVM.
       - name: start solana-test-validator
         run: |
-          solana-test-validator             --ledger .tmp/ledger --reset --quiet             --bpf-program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d .tmp/mpl_core.so             --bpf-program TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb .tmp/spl_token_2022.so             --bpf-program PhewLock11111111111111111111111111111111111 target/deploy/phew_lock.so             > artifacts/validator.log 2>&1 &
+          solana-test-validator             --ledger .tmp/ledger --reset --quiet             --bpf-program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d .tmp/mpl_core.so             --bpf-program TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb .tmp/spl_token_2022.so             --bpf-program "$LOCK_ID" target/deploy/phew_lock.so             > artifacts/validator.log 2>&1 &
           echo $! > .tmp/validator.pid
           solana config set --url http://127.0.0.1:8899
           for i in $(seq 1 60); do
@@ -850,7 +858,7 @@ jobs:
 
       - name: confirm the programs are deployed and executable on the cluster
         run: |
-          for id in CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d                     TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb                     PhewLock11111111111111111111111111111111111; do
+          for id in CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d                     TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb                     "$LOCK_ID"; do
             solana program show "$id" | tee -a artifacts/deployed.txt
           done
 
@@ -879,7 +887,7 @@ jobs:
       - name: assert the deployed program is executable and matches the artifact
         run: |
           set -o pipefail
-          LOCK=PhewLock11111111111111111111111111111111111
+          LOCK="$LOCK_ID"
           emit() { msg=$(sed 's/%/%25/g; s/\r//g' "$2" | tail -n 30 | sed ':a;N;$!ba;s/\n/%0A/g'); echo "::error title=$1::${msg}"; }
 
           # `solana program show` is informational here and must not gate the

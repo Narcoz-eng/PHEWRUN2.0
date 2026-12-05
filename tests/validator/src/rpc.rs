@@ -405,6 +405,10 @@ pub fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // The program ID is incidental to these parser fixtures, so it is taken
+    // from the crate's one authoritative constant rather than written out
+    // again. See docs/security/program-identity.json.
+    use crate::enc::LOCK_ID;
 
     #[test]
     fn base64_round_trips_every_length_to_64() {
@@ -451,14 +455,14 @@ mod tests {
             slot: 1,
             err: None,
             logs: vec![
-                "Program PhewLock11111111111111111111111111111111111 invoke [1]".into(),
-                "Program PhewLock11111111111111111111111111111111111 consumed 61234 of 200000 compute units".into(),
-                "Program PhewLock11111111111111111111111111111111111 consumed 99 of 1 compute units".into(),
+                format!("Program {} invoke [1]", LOCK_ID),
+                format!("Program {} consumed 61234 of 200000 compute units", LOCK_ID),
+                format!("Program {} consumed 99 of 1 compute units", LOCK_ID),
             ],
             compute_units: Some(61234),
             fee: 5000,
         };
-        assert_eq!(m.consumed_by("PhewLock11111111111111111111111111111111111"), Some(61234));
+        assert_eq!(m.consumed_by(LOCK_ID), Some(61234));
         assert_eq!(m.consumed_by("NoSuchProgram"), None);
     }
 }

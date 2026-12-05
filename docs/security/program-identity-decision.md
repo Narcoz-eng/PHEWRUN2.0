@@ -11,7 +11,21 @@ itself, not the analysis.
 
 ---
 
-## 0. Status — 2026-12-05: the address has arrived, the verification has not
+## 0. Status — 2026-12-05: MIGRATED
+
+> **This decision is executed.** The owner reported **PASS** on the local
+> keypair verification, authorized the migration, and it is complete in
+> source and in the artifact. `program_id` is
+> `C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk`, manifest status
+> `FINAL`. See [`f10-migration-report.md`](f10-migration-report.md) for
+> the changed-file list, the old-to-new PDA mapping, the reproducibility
+> result and the three reasons F-10 is nevertheless still open.
+>
+> Everything below is retained as the record of how the decision was
+> reached, including the parts that were true only before the PASS
+> arrived.
+
+## 0. Status — 2026-12-05: the address arrived before the verification
 
 Option 2 was approved on 2026-12-03. On **2026-12-05 the owner supplied the
 fresh public Program ID**:

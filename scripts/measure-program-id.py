@@ -20,15 +20,21 @@ Evidence for: docs/security/program-identity.md §1.2a
 """
 import hashlib
 import io
+import json
 import os
 import sys
 
 ARTIFACT = os.path.join("target", "deploy", "phew_lock.so")
 
-# Both are public addresses. The first is the literal in
-# programs/phew-lock/src/lib.rs:39; the second is the address derived by the
-# keypair cargo build-sbf generated, recorded here as a public value only.
-DECLARED = "PhewLock11111111111111111111111111111111111"
+# Both are public addresses. DECLARED is the identity in
+# programs/phew-lock/src/lib.rs; BUILD_KEY is the address derived by the
+# throwaway keypair cargo build-sbf generated, recorded here as a public
+# value only and retired as a protocol identity on 2026-12-05.
+# The declared identity is NOT duplicated here. It is read from the
+# authoritative manifest, so this script cannot disagree with the gate.
+DECLARED = json.loads(
+    io.open(os.path.join("docs", "security", "program-identity.json"),
+            encoding="utf-8").read())["program_id"]
 BUILD_KEY = "2aczuNTKm5sToz7wRLVLTGuFV8PzheH66aUheTvYc9Lb"
 
 CONTROLS = [

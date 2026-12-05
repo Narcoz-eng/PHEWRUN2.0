@@ -19,9 +19,11 @@ use solana_keypair::Keypair;
 use solana_signer::Signer;
 use solana_transaction::Transaction;
 use std::str::FromStr;
+// The program ID is NOT redeclared here: it comes from the crate's single
+// authoritative constant, so it cannot drift. See docs/security/program-identity.json.
+use phew_integration_tests::LOCK_ID;
 
 const CORE_ID: &str = "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d";
-const LOCK_ID: &str = "PhewLock11111111111111111111111111111111111";
 const SYSTEM_ID: &str = "11111111111111111111111111111111";
 
 const CONFIG_SEED: &[u8] = b"config";

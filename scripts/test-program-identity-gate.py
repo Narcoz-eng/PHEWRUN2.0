@@ -46,7 +46,12 @@ SEED = [MANIFEST, LIB, ANCHOR, ITEST, VENC, WF,
         os.path.join("tests", "validator", "src", "lib.rs"),
         os.path.join("tests", "validator", "src", "rpc.rs")]
 
-CURRENT = "PhewLock11111111111111111111111111111111111"
+# NOT duplicated: the fixtures patch whatever the real sources contain,
+# which is by definition the manifest's program_id. Hardcoding it here
+# would mean this suite needed editing on every identity change - and a
+# suite that must be edited to keep passing is not a regression suite.
+CURRENT = json.loads(io.open(os.path.join(REPO, MANIFEST),
+                             encoding="utf-8").read())["program_id"]
 RETIRED = "2aczuNTKm5sToz7wRLVLTGuFV8PzheH66aUheTvYc9Lb"
 # A syntactically valid, on-curve address that is not ours and not a known
 # foreign program. Used as a stand-in "wrong identity".
@@ -157,10 +162,14 @@ def _(tmp):
 
 
 # ── the decision gate ─────────────────────────────────────────────────────
-@case("status PROVISIONAL fails (this is today's state)", False,
+@case("status PROVISIONAL fails (F-10 before 2026-12-05)", False,
       "F-10 is unresolved")
 def _(tmp):
+    # Set explicitly. Until the 2026-12-05 migration the real manifest WAS
+    # PROVISIONAL, so `seed()` alone produced this state; now it does not, and
+    # relying on that would have turned this case into a no-op.
     seed(tmp)
+    set_manifest(tmp, status="PROVISIONAL", approved_at=None, approved_by=None)
 
 
 @case("status FINAL without approved_at/by fails", False,
@@ -212,7 +221,8 @@ def _(tmp):
       "RETIRED identity")
 def _(tmp):
     seed(tmp); finalize(tmp)
-    patch(tmp, WF, "LOCK=%s" % CURRENT, "LOCK=%s" % RETIRED, count=1)
+    # The workflow names the identity once, in the validator job's `env`.
+    patch(tmp, WF, "LOCK_ID: %s" % CURRENT, "LOCK_ID: %s" % RETIRED, count=1)
 
 
 @case("an unrecognised address in a scanned source fails", False,
@@ -306,11 +316,12 @@ def _(tmp):
 # default comparison in check 7 fails for a reason that tells the owner
 # nothing about the key they hold. --expect exists for that one moment.
 #
-# OWNER = the real owner-supplied PUBLIC address. Public by construction: it
-# is the program ID. No private material is involved in any fixture here; the
-# gate reads bytes 32..64 and these files hold 32 zero bytes in the secret
-# half.
-OWNER = "C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk"
+# OWNER is the owner-controlled identity, which since the 2026-12-05
+# migration IS the manifest's program_id - so it is read from there rather
+# than written out a second time. No private material is involved in any
+# fixture here: the gate reads bytes 32..64, and these files hold 32 zero
+# bytes where a secret would be.
+OWNER = CURRENT
 
 
 def pubkey_only_keypair(path, address):
@@ -327,11 +338,18 @@ def pubkey_only_keypair(path, address):
 @case("--expect lets the owner verify a key the manifest does not yet record",
       False, "matches %s (the expected address)" % OWNER)
 def _(tmp):
-    # Today's exact state: manifest PROVISIONAL, still recording the retired
-    # identity. The gate must still FAIL overall - F-10 is unresolved - while
-    # check 7 reports a clean match. Both halves of that matter: a pass here
-    # would mean --expect had become a way to approve an identity.
+    # The state the ceremony actually ran in: the manifest still PROVISIONAL
+    # and still recording a DIFFERENT identity, because the whole point is to
+    # verify the key before the source change that adopts it.
+    #
+    # Constructed explicitly rather than inherited from the repository. Before
+    # the 2026-12-05 migration `seed()` alone produced this state; afterwards it
+    # does not, and the case would have kept passing for an unrelated reason
+    # (the stale artifact failing a different check). A test that passes for a
+    # reason it does not assert is not evidence.
     seed(tmp)
+    set_manifest(tmp, status="PROVISIONAL", program_id=RETIRED,
+                 approved_at=None, approved_by=None)
     kp = pubkey_only_keypair(os.path.join(tmp, "owner.json"), OWNER)
     return {"keypair": kp, "expect": OWNER}
 

@@ -17,7 +17,7 @@ use solana_instruction::{account_meta::AccountMeta, Instruction};
 use std::str::FromStr;
 
 pub const CORE_ID: &str = "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d";
-pub const LOCK_ID: &str = "PhewLock11111111111111111111111111111111111";
+pub const LOCK_ID: &str = "C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk";
 pub const TOKEN_ID: &str = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 pub const TOKEN22_ID: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 pub const ATA_ID: &str = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
