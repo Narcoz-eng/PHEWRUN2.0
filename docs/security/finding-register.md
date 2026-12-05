@@ -1,10 +1,12 @@
 # Canonical Finding Register
 
+> **Status view, 2026-12-05:** [`post-f10-register.md`](post-f10-register.md) separates DESIGNED / IMPLEMENTED / COMPILED / TESTED / EXTERNALLY VERIFIED / OWNER-ACCEPTED for D2, DET-1, DET-2, EXT-1/2/3, Design B, atomic redeem, the audit and R25. It closes and downgrades nothing, and records that **no item is at level G**.
+
 **This is the single authoritative register.** Where any other document
 disagrees about a finding's status, this file is current and the other is
 superseded.
 
-Date: 2026-12-05 · Branch `security/closure-phase` · HEAD `ce901fe`
+Date: 2026-12-05 · Branch `security/closure-phase` · HEAD `a7e7f11`
 Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 
 ## Status vocabulary
@@ -175,8 +177,8 @@ proving the scenario, or the work moved to another milestone.
 | **O-15** | `OPEN` | `finalize_nft` Core-side effects unimplemented; LP, rarity/VRF lifecycles absent. | implemented with tests |
 | **N-3** | `BLOCKED` | `0002`/`0004`/`0005`/`0006` unapplied to Supabase. | **blocked by O-12** — staging first |
 | **R27** | `OPEN` | mpl-core is upgradeable by Metaplex; no CI job detects a hash change. | re-dump job failing on divergence |
-| **F-15** | `OPEN` | `cargo build-sbf` emits 18 warnings (12 unique); 2 are deprecations in first-party code. **Deliberately not fixed** — touching `lib.rs` changes the artifact hash for no security gain. | **The F-10 rebuild happened on 2026-12-05 and these were NOT fixed with it**, because the authorization was identity-only. Still 18 warnings. Now an ordinary deferred item needing its own decision, no longer waiting on anything. |
-| **F-17** | `OPEN` | No `security_txt`: no in-program contact for a researcher. | **Not added in the F-10 rebuild** — identity-only scope. Needs its own decision; adding it changes the artifact hash. |
+| **F-15** | `OPEN` | **Inventoried 2026-12-05: [`f15-warning-inventory.md`](f15-warning-inventory.md).** Measured **13 displayed warnings + 5 suppressed duplicates = 18**, collapsing to **5 distinct causes** — not "12 unique", which was inferred rather than counted. **Also corrected: only ONE deprecation is first-party** (`system_instruction`, `lib.rs:21`); `AccountInfo::realloc` is inside Anchor 0.31.2's `#[program]` expansion and `grep` finds no `realloc` in our source at all. 11 of 13 are `unexpected_cfgs` from undeclared Anchor features, which evaluate **false** — the warning reports that debug instrumentation is definitively absent. **Deliberately not fixed** — touching `lib.rs` changes the artifact hash for no security gain. | **The F-10 rebuild happened on 2026-12-05 and these were NOT fixed with it**, because the authorization was identity-only. Still 18 warnings. Now an ordinary deferred item needing its own decision, no longer waiting on anything. |
+| **F-17** | `OPEN` | No `security_txt`: no in-program contact for a researcher. **Assessed and prepared 2026-12-05: [`f17-security-txt-proposal.md`](f17-security-txt-proposal.md).** `solana-security-txt` **1.1.3 is already in `Cargo.lock`** via `spl-token-2022`, so this adds **no new supply-chain surface**. | **Blocked on four owner-supplied values** (`project_url`, `contacts`, `policy`, `source_code`) — not on effort. I will not invent a security contact, and the only address available to me is the owner's private git identity, which must not be embedded permanently in a deployed binary. `auditors` stays empty: no audit exists. Recommend bundling with F-15 §2.2 after level F and artifact approval, so the binary is re-opened once. |
 | **R22** | `OPEN` | Value-weighted rarity may read as a loot box. | **counsel review is a launch blocker for that feature** |
 | **R23** | `OPEN` | Transferable locked-position NFT may be a security in some jurisdictions. | counsel before mainnet |
 
