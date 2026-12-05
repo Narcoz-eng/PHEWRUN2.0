@@ -196,6 +196,7 @@ accounting step now requires the binary **by name** and a total of >= 63.
 | | |
 |---|---|
 | Local tests, executed | **505** |
+| **Tooling self-checks, deliberately NOT in the total** | CI-1 **19**, CI-2 **18**, identity gate **22**, decode-programdata **29**, derive-pdas **6**, ci2-negative-fixture **10**. Excluded for the same reason as derive-pdas: inflating a test total with tooling checks is how a number stops meaning anything. They are gates, and their results are reported as gate results. |
 | **Validator tests executed at level F (run #19)** | **53** — `a1`–`a13` 13, `v1`–`v10` 7, `f1`–`f13` 13, Token-2022 `t1`–`t10` 10, transferability `t1`–`t6` 6, concurrency `c1`–`c3` 3, compute 1. Plus 10 offline unit tests = **63 total, 0 failures**. Measured against CI artifact `5db73c4a…`, **not** `ec991eb9…` — see **REPRO-1**. **`t10` is reported `ok` but printed "override path not exercised", so it is INCONCLUSIVE for its stated purpose rather than a 53rd established proposition.** These are NOT added to the 495 local total: they are a different environment and a different artifact. |
 | + CI-only tests executed in run #18 | 47 |
 | + CI-only tests **written, never executed** | **6** |

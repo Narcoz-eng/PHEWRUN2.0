@@ -100,6 +100,8 @@ CRITICAL_GATES = (
     # not maintained is a gate list that quietly shrinks.
     "scripts/decode-programdata.py",
     "scripts/test-ci-fail-closed.py",
+    "scripts/test-artifact-provenance.py",
+    "scripts/ci2-negative-fixture.py",
     "outcome-audit",
 )
 
@@ -232,6 +234,196 @@ def check_fail_closed(doc, jobs, problems):
                     )
 
 
+# ── CI-2 ──────────────────────────────────────────────────────────────────
+#
+# Run #20 published a binary built from deliberately defective source. The
+# negative SBF test un-boxed six accounts, `check-sbf.sh` rebuilt as part of
+# its own operation, `target/deploy/phew_lock.so` was overwritten, the source
+# was restored and the artifact was not. `git diff --exit-code` proved the
+# source clean and said nothing about the binary.
+#
+# These assert the structure that makes that impossible. They parse the YAML
+# and STRIP COMMENTS before looking for commands - the first version of an
+# ad-hoc scanner for this reported a build step because a comment mentioned
+# `cargo build-sbf`, which is exactly the kind of false positive that makes a
+# checker untrustworthy.
+
+PROD_ARTIFACT = "target/deploy/phew_lock.so"
+
+
+def _strip_comments(run: str) -> str:
+    """Shell source with whole-line comments removed.
+
+    Only whole-line comments: a `#` inside a string or after a command is not
+    safely removable without parsing shell, and over-eager stripping would
+    hide real commands.
+    """
+    out = []
+    for line in run.split("\n"):
+        if line.lstrip().startswith("#"):
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
+def _find_step(steps, needle):
+    for i, st in enumerate(steps):
+        if needle in (st.get("name") or ""):
+            return i, st
+    return None, None
+
+
+def check_artifact_provenance(doc, jobs, problems):
+    job = jobs.get("program")
+    if job is None:
+        problems.append("no `program` job: CI-2 cannot be asserted")
+        return
+    steps = job.get("steps") or []
+
+    i_build, s_build = _find_step(steps, "build (release/SBF")
+    i_fp, s_fp = _find_step(steps, "fingerprint the production build")
+    i_neg, s_neg = _find_step(steps, "SBF stack gate (negative")
+    i_prov, s_prov = _find_step(steps, "artifact provenance gate")
+    i_pub, s_pub = _find_step(steps, "record and publish the deployable artifact")
+
+    for name, idx in [("production build", i_build),
+                      ("fingerprint the production build", i_fp),
+                      ("SBF stack gate (negative", i_neg),
+                      ("artifact provenance gate", i_prov),
+                      ("record and publish", i_pub)]:
+        if idx is None:
+            problems.append(
+                "CI-2: the `program` job has no step named like %r. The "
+                "provenance chain is incomplete." % name)
+    if None in (i_build, i_fp, i_prov, i_pub):
+        return
+
+    # 1. ordering: build -> fingerprint -> ... -> provenance -> publish
+    if i_fp != i_build + 1:
+        problems.append(
+            "CI-2: the fingerprint step must come IMMEDIATELY after the "
+            "production build (build at %d, fingerprint at %d). Anything in "
+            "between could change the binary before it is recorded."
+            % (i_build + 1, i_fp + 1))
+    if not (i_prov < i_pub):
+        problems.append(
+            "CI-2: the provenance gate (%d) must precede publication (%d)."
+            % (i_prov + 1, i_pub + 1))
+    if i_pub != i_prov + 1:
+        problems.append(
+            "CI-2: publication must come IMMEDIATELY after the provenance "
+            "gate (gate at %d, publish at %d). A step in between could "
+            "replace the binary after it was verified."
+            % (i_prov + 1, i_pub + 1))
+    if i_neg is not None and not (i_neg < i_prov):
+        problems.append(
+            "CI-2: the negative SBF test (%d) must run BEFORE the provenance "
+            "gate (%d), so that contamination is caught."
+            % (i_neg + 1, i_prov + 1))
+
+    # 2. the fingerprint step must record a hash, a size and a commit
+    fp = _strip_comments(str(s_fp.get("run") or ""))
+    for needed, why in [
+        ("provenance/production.sha256", "the recorded hash"),
+        ("provenance/production.commit", "the commit it was built from"),
+        ("sha256sum", "an actual hash computation"),
+    ]:
+        if needed not in fp:
+            problems.append(
+                "CI-2: the fingerprint step does not record %s (%r missing)."
+                % (why, needed))
+
+    # 3. the provenance gate must RE-COMPUTE and COMPARE, and fail closed
+    pv = _strip_comments(str(s_prov.get("run") or ""))
+    if "sha256sum " + PROD_ARTIFACT not in pv:
+        problems.append(
+            "CI-2: the provenance gate does not re-compute the artifact's "
+            "hash. Comparing a checksum with the file it was taken from "
+            "proves nothing.")
+    if "provenance/production.sha256" not in pv:
+        problems.append(
+            "CI-2: the provenance gate does not read the recorded fingerprint.")
+    if "exit 1" not in pv:
+        problems.append(
+            "CI-2: the provenance gate never exits non-zero; it cannot fail.")
+    if "|| true" in pv:
+        problems.append(
+            "CI-2: the provenance gate contains `|| true`, which makes it "
+            "advisory.")
+    # Looks for the COMPARISON, not the mere mention. The first version
+    # checked for "$GITHUB_SHA" anywhere in the step, and the error message
+    # inside the comparison mentions it - so removing the comparison left the
+    # check satisfied. A check that its own negative test cannot break is not
+    # a check.
+    if '= "$GITHUB_SHA" ]' not in pv:
+        problems.append(
+            "CI-2: the provenance gate does not COMPARE the built commit with "
+            "the commit under test ($GITHUB_SHA). A checksum proves file "
+            "identity, not source provenance.")
+    if "git diff --exit-code" not in pv:
+        problems.append(
+            "CI-2: the provenance gate does not assert the production source "
+            "tree is clean.")
+
+    # 4. the negative test must be isolated, and must not build in production
+    if i_neg is not None:
+        ng = _strip_comments(str(s_neg.get("run") or ""))
+        if "git worktree add" not in ng:
+            problems.append(
+                "CI-2: the negative SBF test does not create an isolated git "
+                "worktree. Restoring the source after a shared-workspace build "
+                "does NOT restore the artifact - that is the run #20 defect.")
+        if "check-sbf.sh" in ng and "cd " not in ng:
+            problems.append(
+                "CI-2: the negative SBF test runs check-sbf.sh without "
+                "changing directory into the isolated worktree, so its "
+                "`cargo build-sbf` writes to the production target/.")
+        # The negative step legitimately names "$NEG/target/deploy/..." - the
+        # WORKTREE's own binary - to prove the isolation held. What must not
+        # appear is the BARE production path. Checked by what precedes each
+        # occurrence rather than by forbidding the substring, which flagged
+        # the isolation proof itself on the first attempt.
+        for k, line in enumerate(ng.splitlines()):
+            col = 0
+            while True:
+                col = line.find(PROD_ARTIFACT, col)
+                if col < 0:
+                    break
+                if "$NEG/" not in line[:col][-8:]:
+                    problems.append(
+                        "CI-2: the negative SBF test references the BARE "
+                        "production artifact path %r (line %d: %r). It may "
+                        "only reference the worktree copy, $NEG/..."
+                        % (PROD_ARTIFACT, k + 1, line.strip()[:70]))
+                col += 1
+
+    # 5. no step between fingerprint and the provenance gate may write the
+    #    production artifact directly.
+    for k in range(i_fp + 1, i_prov):
+        st = steps[k]
+        run = _strip_comments(str(st.get("run") or ""))
+        for line in run.split("\n"):
+            if PROD_ARTIFACT in line and (">" in line or line.strip().startswith("cp ")):
+                problems.append(
+                    "CI-2: `program` step %d (%s) writes %s between the "
+                    "fingerprint and the provenance gate: %r"
+                    % (k + 1, st.get("name", "unnamed"), PROD_ARTIFACT,
+                       line.strip()[:70]))
+
+    # 6. publication must use the verified file and carry its provenance
+    pb = _strip_comments(str(s_pub.get("run") or ""))
+    # Again the specific form, not the substring: the publish step also
+    # COPIES provenance/production.sha256 into dist/, which satisfied a loose
+    # check even when the manifest line was replaced with a literal.
+    if 'production-build-sha256=$(cat provenance/production.sha256)' not in pb:
+        problems.append(
+            "CI-2: the published manifest does not record the production "
+            "fingerprint, so the artifact has no recorded provenance.")
+    if "$GITHUB_SHA" not in pb:
+        problems.append(
+            "CI-2: the published manifest does not record the source commit.")
+
+
 def main() -> int:
     text = io.open(PATH, encoding="utf-8", newline="").read()
     problems: list[str] = []
@@ -301,6 +493,9 @@ def main() -> int:
 
     # ── CI-1: gates must be able to fail ──────────────────────────────
     check_fail_closed(doc, jobs, problems)
+
+    # ── CI-2: a defective test build must never be published ─────────
+    check_artifact_provenance(doc, jobs, problems)
 
     if nits:
         print(f"NOTE  {len(nits)} unnamed `run` step(s):")

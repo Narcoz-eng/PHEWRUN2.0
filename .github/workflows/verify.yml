@@ -135,6 +135,31 @@ jobs:
       - name: build (release/SBF — the exact deployable configuration)
         run: cargo build-sbf
 
+      # ── CI-2: fingerprint the production build before anything else runs
+      #
+      # Run #20 published a binary built from DELIBERATELY DEFECTIVE source.
+      # The negative SBF test un-boxes six accounts in CreateTokenLock, and
+      # check-sbf.sh rebuilds as part of its own operation, so
+      # target/deploy/phew_lock.so was overwritten. The source was restored;
+      # the binary was not. `git diff --exit-code` proved the source clean
+      # and said nothing about the artifact.
+      #
+      # A checksum stored beside a binary proves file identity, which is
+      # circular. A checksum taken at the one moment the binary is known
+      # good, and re-checked before publication, proves nothing replaced it.
+      - name: fingerprint the production build (CI-2)
+        run: |
+          mkdir -p provenance
+          test -s target/deploy/phew_lock.so || {
+            echo '::error::production build produced no artifact'; exit 1; }
+          sha256sum target/deploy/phew_lock.so | cut -d' ' -f1 \
+            > provenance/production.sha256
+          stat -c%s target/deploy/phew_lock.so > provenance/production.size
+          git rev-parse HEAD > provenance/production.commit
+          echo "production-build-sha256=$(cat provenance/production.sha256)"
+          echo "production-build-size=$(cat provenance/production.size)"
+          echo "production-build-commit=$(cat provenance/production.commit)"
+
       # ── program identity gate (F-10) ──────────────────────────────────
       # Asserts that declare_id!, Anchor.toml, every LOCK_ID constant, this
       # workflow, and the 32 raw bytes actually embedded in the compiled
@@ -169,32 +194,104 @@ jobs:
       # Proves the gate can actually fail. A gate that has never failed is
       # indistinguishable from one that cannot. Runs in an isolated copy so
       # the working tree is never left modified.
-      - name: SBF stack gate (negative — must FAIL)
+      # ── CI-2: the negative test runs in an ISOLATED WORKTREE
+      #
+      # It must prove the SBF gate REJECTS a reachable overflow, which means
+      # actually building one. Previously it did that in the production
+      # workspace and left the defective binary in target/deploy/.
+      #
+      # `git worktree add` gives a second checkout of the same commit with
+      # its own directory, and therefore its own `target/`. check-sbf.sh
+      # resolves every path relative to cwd, so running it there needs no
+      # change to the script and cannot reach the production artifact. The
+      # production source is never modified, so there is nothing to restore
+      # and nothing to get wrong about restoring it.
+      - name: SBF stack gate (negative — must FAIL, isolated worktree)
         run: |
-          cp programs/phew-lock/src/lib.rs /tmp/lib.rs.orig
-          python3 - <<'PY'
-          p='programs/phew-lock/src/lib.rs'
-          s=open(p).read()
-          for a,b in [
-            ("pub config: Box<Account<'info, GlobalConfig>>,","pub config: Account<'info, GlobalConfig>,"),
-            ("pub position: Box<Account<'info, LockPosition>>,","pub position: Account<'info, LockPosition>,"),
-            ("pub mint: Box<InterfaceAccount<'info, Mint>>,","pub mint: InterfaceAccount<'info, Mint>,"),
-            ("pub depositor_ata: Box<InterfaceAccount<'info, TokenAccount>>,","pub depositor_ata: InterfaceAccount<'info, TokenAccount>,"),
-            ("pub vault: Box<InterfaceAccount<'info, TokenAccount>>,","pub vault: InterfaceAccount<'info, TokenAccount>,"),
-            ("pub mint_allow: Option<Box<Account<'info, MintAllow>>>,","pub mint_allow: Option<Account<'info, MintAllow>>,"),
-          ]: s=s.replace(a,b)
-          open(p,'w').write(s)
-          PY
-          if bash scripts/check-sbf.sh; then
-            echo "::error::SBF gate PASSED on a known-reachable overflow — the gate is broken"
-            cp /tmp/lib.rs.orig programs/phew-lock/src/lib.rs
+          NEG="$RUNNER_TEMP/neg-sbf"
+          rm -rf "$NEG"
+          git worktree add --detach "$NEG" HEAD
+          echo "negative-test-worktree=$NEG"
+
+          python3 scripts/ci2-negative-fixture.py "$NEG"
+
+          # The gate runs INSIDE the worktree. Its cargo build-sbf writes
+          # to "$NEG/target", never to the production target/.
+          if ( cd "$NEG" && bash scripts/check-sbf.sh ); then
+            echo "::error::SBF gate PASSED on a known-reachable overflow - the gate is broken"
+            git worktree remove --force "$NEG" || true
             exit 1
           fi
           echo "gate correctly rejected the reachable overflow"
-          cp /tmp/lib.rs.orig programs/phew-lock/src/lib.rs
 
-      - name: confirm working tree restored
-        run: git diff --exit-code programs/phew-lock/src/lib.rs
+          # Prove the isolation held rather than assuming it.
+          if [ -f "$NEG/target/deploy/phew_lock.so" ]; then
+            NEG_SHA=$(sha256sum "$NEG/target/deploy/phew_lock.so" | cut -d' ' -f1)
+            echo "negative-build-sha256=$NEG_SHA"
+            PROD_SHA=$(cat provenance/production.sha256)
+            [ "$NEG_SHA" != "$PROD_SHA" ] || {
+              echo "::error::the negative build produced the SAME bytes as production - the fixture did not take effect"
+              exit 1
+            }
+            echo "$NEG_SHA" > provenance/negative.sha256
+          else
+            echo "::warning::the negative worktree produced no binary; isolation is trivially intact but the fixture may not have built"
+          fi
+
+          git worktree remove --force "$NEG"
+          echo "worktree removed"
+
+      # ── CI-2: artifact provenance gate, fail-closed
+      #
+      # The question is NOT "does the binary match a checksum sitting next
+      # to it" - that is circular. It is "is this still the binary the
+      # production gates ran against, built from the commit under test,
+      # from a clean tree".
+      #
+      # Every assertion exits non-zero. No `|| true` anywhere.
+      - name: artifact provenance gate (CI-2, fail-closed)
+        run: |
+          test -s provenance/production.sha256 || {
+            echo '::error::no production fingerprint - the build step did not run'; exit 1; }
+
+          EXPECTED=$(cat provenance/production.sha256)
+          EXPECTED_SIZE=$(cat provenance/production.size)
+          EXPECTED_COMMIT=$(cat provenance/production.commit)
+          ACTUAL=$(sha256sum target/deploy/phew_lock.so | cut -d' ' -f1)
+          ACTUAL_SIZE=$(stat -c%s target/deploy/phew_lock.so)
+          ACTUAL_COMMIT=$(git rev-parse HEAD)
+          echo "expected-sha256=$EXPECTED"
+          echo "actual-sha256=$ACTUAL"
+
+          # (a) still the binary the production gates ran against
+          [ "$ACTUAL" = "$EXPECTED" ] || {
+            echo "::error title=CI-2 artifact contamination::the artifact changed after the production build%0Aexpected=${EXPECTED}%0Aactual=${ACTUAL}%0AA step between the build and this gate replaced the binary. This is the run #20 defect."
+            exit 1
+          }
+          [ "$ACTUAL_SIZE" = "$EXPECTED_SIZE" ] || {
+            echo "::error::artifact size changed: $EXPECTED_SIZE -> $ACTUAL_SIZE"; exit 1; }
+
+          # (b) built from the commit under test, from a clean tree
+          [ "$ACTUAL_COMMIT" = "$EXPECTED_COMMIT" ] || {
+            echo "::error::HEAD moved during the job: $EXPECTED_COMMIT -> $ACTUAL_COMMIT"; exit 1; }
+          [ "$ACTUAL_COMMIT" = "$GITHUB_SHA" ] || {
+            echo "::error::built commit $ACTUAL_COMMIT is not the commit under test $GITHUB_SHA"; exit 1; }
+          git diff --exit-code -- programs/ Anchor.toml Cargo.lock || {
+            echo '::error::the production source tree is NOT clean; the artifact has no provenance'; exit 1; }
+
+          # (c) not the negative build
+          if [ -f provenance/negative.sha256 ]; then
+            NEG=$(cat provenance/negative.sha256)
+            [ "$ACTUAL" != "$NEG" ] || {
+              echo "::error title=CI-2 contamination::the artifact IS the negative-test build"; exit 1; }
+            echo "distinct-from-negative-build=yes"
+          fi
+
+          # (d) it declares the identity we expect
+          python3 scripts/check-program-identity.py
+
+          echo "provenance-verified=yes"
+
 
       # ── publish the exact binary the rest of the workflow must use ───
       #
@@ -209,6 +306,14 @@ jobs:
           cp target/deploy/phew_lock.so dist/phew_lock.so
           sha256sum dist/phew_lock.so | cut -d' ' -f1 > dist/phew_lock.so.sha256
           echo "artifact sha256: $(cat dist/phew_lock.so.sha256)"
+          # Carried INSIDE dist/ on purpose. A multi-line `path:` would make
+          # upload-artifact use the least common ancestor as the artifact
+          # root, turning dist/phew_lock.so into dist/dist/phew_lock.so for
+          # every consumer that downloads into dist/.
+          mkdir -p dist/provenance
+          cp provenance/production.sha256 provenance/production.size \
+             provenance/production.commit dist/provenance/
+          cp provenance/negative.sha256 dist/provenance/ 2>/dev/null || true
           test -s dist/phew_lock.so || { echo '::error::artifact is empty'; exit 1; }
 
           # ── toolchain provenance (REPRO-1) ─────────────────────────────
@@ -237,6 +342,10 @@ jobs:
             echo "cargo-lock-sha256=$(sha256sum Cargo.lock | cut -d' ' -f1)"
             echo "source-tree-sha256=$(git ls-files -s programs/ Cargo.toml Cargo.lock | sha256sum | cut -d' ' -f1)"
             echo "artifact-sha256=$(cat dist/phew_lock.so.sha256)"
+            echo "production-build-sha256=$(cat provenance/production.sha256)"
+            echo "production-build-commit=$(cat provenance/production.commit)"
+            echo "provenance-gate=passed"
+            echo "negative-test-isolation=git-worktree-in-RUNNER_TEMP"
             echo "artifact-bytes=$(stat -c%s dist/phew_lock.so)"
             echo "RUSTFLAGS=${RUSTFLAGS:-<unset>}"
             echo "CARGO_BUILD_RUSTFLAGS=${CARGO_BUILD_RUSTFLAGS:-<unset>}"
@@ -865,6 +974,8 @@ jobs:
                    scripts/test-ci-fail-closed.py \
                    scripts/derive-programdata.py \
                    scripts/decode-programdata.py \
+                   scripts/ci2-negative-fixture.py \
+                   scripts/test-artifact-provenance.py \
                    docs/security/artifact-baseline.json \
                    docs/security/program-identity.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
@@ -911,6 +1022,18 @@ jobs:
       # fail on purpose.
       - name: CI-1 regression suite (a failed gate must fail its step)
         run: python3 scripts/test-ci-fail-closed.py
+
+      # ── CI-2: a defective test build must never be published ────────
+      #
+      # 18 checks. The structural half injects eleven defects into a copy of
+      # this workflow and asserts the checker rejects each - including a
+      # negative test that writes to the production target dir, a gate that
+      # stops re-computing the hash, and a step slipped between the gate and
+      # publication. The behavioural half replaces a binary after its
+      # fingerprint and proves the gate catches it. The fixture half proves
+      # the negative fixture refuses to touch the production tree.
+      - name: CI-2 provenance suite (a defective build must not be published)
+        run: python3 scripts/test-artifact-provenance.py
 
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
