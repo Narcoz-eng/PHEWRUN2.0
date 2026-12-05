@@ -33,8 +33,10 @@
 
 pub mod enc;
 pub mod env;
+pub mod outcome;
 pub mod rpc;
 
 pub use enc::*;
 pub use env::{env_or_fail, Env, Lock, LAMPORTS_PER_SOL};
 pub use rpc::{Rpc, TxMeta};
+pub use outcome::{record, Outcome};

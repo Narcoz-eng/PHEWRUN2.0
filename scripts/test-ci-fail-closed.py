@@ -222,12 +222,16 @@ def structural():
                          "    defaults:\n      run:\n        shell: bash -e {0}\n"),
          False, "overrides defaults.run.shell")
 
+    # Anchored on the artifact-approval job's gate step. The previous anchor
+    # named a step in the `validator` job that the section-7 restructure moved
+    # - the fixture broke, the assertion did not, and that is the right way
+    # round for a suite like this to fail.
     case("a step overriding with a weaker shell is rejected",
          lambda t: patch(t,
-                         "      - name: hash the deployable artifact and check it "
-                         "against the baseline\n        run: |\n",
-                         "      - name: hash the deployable artifact and check it "
-                         "against the baseline\n        shell: bash -e {0}\n"
+                         "      - name: artifact integrity gate (fail-closed)\n"
+                         "        run: |\n",
+                         "      - name: artifact integrity gate (fail-closed)\n"
+                         "        shell: bash -e {0}\n"
                          "        run: |\n"),
          False, "not fail-closed"),
 

@@ -196,7 +196,53 @@ jobs:
       - name: confirm working tree restored
         run: git diff --exit-code programs/phew-lock/src/lib.rs
 
+      # ── publish the exact binary the rest of the workflow must use ───
+      #
+      # The validator job used to run its own `cargo build-sbf`. Two jobs
+      # building independently is how a test suite ends up reporting on a
+      # binary nobody approved - and run #19 proved the two builds are not
+      # even guaranteed to agree across platforms (REPRO-1). From here the
+      # artifact is built once, here, and consumed by hash everywhere else.
+      - name: record and publish the deployable artifact
+        run: |
+          mkdir -p dist
+          cp target/deploy/phew_lock.so dist/phew_lock.so
+          sha256sum dist/phew_lock.so | cut -d' ' -f1 > dist/phew_lock.so.sha256
+          echo "artifact sha256: $(cat dist/phew_lock.so.sha256)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deployable-artifact
+          path: dist/
+          if-no-files-found: error
+
   # ── runtime: LiteSVM against the REAL mainnet mpl-core binary ───────────
+  # ── artifact approval, deliberately NOT in the validator job ─────────
+  #
+  # This gate is fail-closed and is EXPECTED TO FAIL while the current
+  # artifact is unapproved. Its failure must turn the workflow red, which
+  # it does, and must NOT prevent validator evidence from being produced,
+  # which is why it lives here instead of ahead of the suites.
+  #
+  # Approving an artifact is `scripts/check-artifact.sh --approve`, run by
+  # a human with a written reason. CI never approves anything.
+  artifact-approval:
+    runs-on: ubuntu-latest
+    needs: program
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: install solana toolchain
+        run: |
+          sh -c "$(curl -sSfL https://release.anza.xyz/v${SOLANA_VERSION}/install)"
+          echo "$HOME/.local/share/solana/install/active_release/bin" >> "$GITHUB_PATH"
+      - name: artifact integrity gate (fail-closed)
+        run: |
+          mkdir -p artifacts
+          bash scripts/check-artifact.sh 2>&1 | tee artifacts/artifact-gate.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: artifact-approval-log, path: artifacts/ }
+
   program-runtime:
     runs-on: ubuntu-latest
     needs: program
@@ -869,11 +915,33 @@ jobs:
           rustc --version             | tee -a artifacts/versions.txt
           cargo build-sbf --version   | tee -a artifacts/versions.txt || true
 
-      - run: cargo build-sbf
-      - name: hash the deployable artifact and check it against the baseline
+      # ── consume the artifact; never rebuild it ────────────────────────
+      #
+      # No `cargo build-sbf` in this job, on purpose. The binary under test
+      # is the one the `program` job built and published, verified by hash
+      # before anything runs against it. A rebuild here would mean the test
+      # reports describe a binary that was never gated - and across
+      # platforms, not even the same bytes (REPRO-1).
+      - uses: actions/download-artifact@v4
+        with:
+          name: deployable-artifact
+          path: dist/
+      - name: verify the downloaded artifact against its recorded hash
         run: |
-          sha256sum target/deploy/phew_lock.so | tee -a artifacts/versions.txt
-          bash scripts/check-artifact.sh 2>&1 | tee artifacts/artifact-gate.log
+          mkdir -p artifacts target/deploy
+          recorded=$(tr -d ' \n\r' < dist/phew_lock.so.sha256)
+          actual=$(sha256sum dist/phew_lock.so | cut -d' ' -f1)
+          echo "recorded=$recorded" | tee -a artifacts/versions.txt
+          echo "actual=$actual"     | tee -a artifacts/versions.txt
+          [ -n "$recorded" ] || { echo '::error::no recorded hash'; exit 1; }
+          [ "$recorded" = "$actual" ] || {
+            echo "::error title=downloaded artifact does not match its recorded hash::recorded=${recorded}%0Aactual=${actual}"
+            exit 1
+          }
+          # Place it where the harness and the validator expect it. This is
+          # the ONLY thing that writes target/deploy/phew_lock.so in this job.
+          cp dist/phew_lock.so target/deploy/phew_lock.so
+          echo "artifact-under-test=$actual" | tee -a artifacts/versions.txt
 
       - name: dump real mainnet programs
         run: |
@@ -911,18 +979,34 @@ jobs:
       # ── what `--bpf-program` actually does, stated accurately ───────────
       #
       # Correction, recorded rather than quietly changed: `--bpf-program`
-      # PRELOADS the program account into the validator's genesis. It does NOT
-      # go through the upgradeable BPF loader, so the account has no
-      # ProgramData and no upgrade authority, and `solana program show` does
-      # not print the fields the previous version of this step grepped for.
-      # That grep is why this step failed on its first real run.
+      # PRELOADS the program account into the validator's genesis rather than
+      # running the loader's deploy path, and `solana program show` does not
+      # print the fields the first version of this step grepped for. That grep
+      # is why this step failed on its first real run.
       #
-      # This matters beyond a broken assertion: the job's claim to verify
-      # "deployment through the real BPF loader" was overstated for a
-      # --bpf-program load, which is closer to LiteSVM's `add_program` than the
-      # earlier wording admitted. A genuine loader deployment needs
-      # `solana program deploy` with the program's own keypair — which is
-      # blocked by F-10, the declared program ID having no private key.
+      # SECOND correction, 2026-12-05, from run #19's own output. This comment
+      # used to go further and assert that the preloaded account "has no
+      # ProgramData and no upgrade authority". Measured:
+      #
+      #   phew_lock loader/owner=BPFLoaderUpgradeab1e11111111111111111111111
+      #
+      # On test-validator 3.1.14 the preloaded account IS owned by the
+      # upgradeable loader, so that assertion was wrong, and whether a
+      # ProgramData account accompanies it is currently UNKNOWN rather than
+      # known-absent. The honest statement is below.
+      #
+      # What this step establishes: the account exists, the runtime considers
+      # it executable, the bytes on the cluster equal the artifact under test,
+      # and the owning loader is recorded as measured.
+      #
+      # What it does NOT establish: a genuine upgradeable-loader DEPLOYMENT
+      # (level E). Being owned by a loader is not the same as having been
+      # deployed through it - the loader's write/finalize path never ran, and
+      # `solana program deploy` was never invoked. The `deployment-path` line
+      # emitted below is a record of the Owner field, NOT a level
+      # determination. Level E needs ProgramData, an upgrade authority, and an
+      # actual deploy. See docs/security/repro-1-diagnosis.md section 4 and
+      # LOADER-1 in the finding register.
       #
       # What IS verified here, accurately: the account exists, the runtime
       # considers it executable, and the bytes the cluster holds are identical
@@ -950,7 +1034,10 @@ jobs:
           echo "phew_lock loader/owner=$owner" | tee -a artifacts/versions.txt
           case "$owner" in
             BPFLoaderUpgradeab1e11111111111111111111111)
-              echo "deployment-path=upgradeable-loader" | tee -a artifacts/versions.txt ;;
+              # NOT a level-E determination: this records the Owner field only.
+              # See LOADER-1.
+              echo "deployment-path=owned-by-upgradeable-loader (preloaded via --bpf-program; NOT a loader deployment, NOT level E)" \
+                | tee -a artifacts/versions.txt ;;
             *)
               echo "deployment-path=preloaded-via-bpf-program (NOT the upgradeable loader)" \
                 | tee -a artifacts/versions.txt
@@ -1033,7 +1120,13 @@ jobs:
           failed=$(grep -oE '[0-9]+ failed' "$log" | grep -oE '[0-9]+' | paste -sd+ - | bc)
           echo "validator harness: ${passed:-0} passed, ${failed:-0} failed"
           [ "${failed:-0}" = "0" ] || { echo "::error::validator harness had failures"; fail=1; }
-          # 53 scenario tests + 10 harness unit tests.
+          # 53 scenario tests + harness unit tests.
+          #
+          # `passed` counts what cargo reported, which is NOT the same as
+          # what was established: a test whose preconditions failed can
+          # still report ok. In run #19 `t10` did exactly that. The
+          # outcome audit below is what separates the two; this threshold
+          # only asserts that the suites ran.
           #   rpc_lifecycle 7, rpc_token2022 10, rpc_adversarial 13,
           #   rpc_concurrency 3, rpc_compute 1, rpc_core_plugins 13 (R1-a),
           #   rpc_transferability 6 - invariant I16, the owner's
@@ -1044,10 +1137,26 @@ jobs:
             || { echo "::error::expected >=63 passed, got ${passed:-0}"; fail=1; }
           exit $fail
 
+      # ── outcomes: a green assertion is not always coverage ────────────
+      #
+      # Run #19's `t10` reported ok while printing "override path not
+      # exercised", and the threshold above counted it. Rust's harness has
+      # only pass/fail/ignore, so tests record what they actually
+      # established and this audits the record.
+      #
+      # An INCONCLUSIVE outcome is never coverage. One that is not declared
+      # in `outcome::EXPECTED_INCONCLUSIVE` with a reason fails the job, and
+      # a declared gap that starts passing also fails it, so the allowance
+      # cannot outlive its cause. A missing record is exit 2, not a pass.
+      - name: audit recorded test outcomes (INCONCLUSIVE is not coverage)
+        working-directory: tests/validator
+        run: cargo run --release --bin outcome-audit
+
       - name: keep the measured compute units as evidence
         if: always()
         run: |
           cp tests/validator/artifacts/compute-units.txt artifacts/ 2>/dev/null || true
+          cp tests/validator/artifacts/outcomes.tsv artifacts/ 2>/dev/null || true
           if [ -s artifacts/compute-units.txt ]; then
             cat artifacts/compute-units.txt
             # Also publish to the job summary AND as a notice annotation.

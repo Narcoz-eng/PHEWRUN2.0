@@ -352,7 +352,26 @@ fn t10_the_admin_override_cannot_admit_a_never_allowed_extension() {
                 "allow_mint failed unexpectedly: {e}\n{}",
                 m.logs.join("\n")
             );
-            println!("t10: allow_mint not available on this cluster ({e}); override path not exercised");
+            // The stated subject - "the override cannot admit a
+            // NEVER_ALLOWED extension" - cannot be exercised without an
+            // override. What follows still asserts the weaker proposition
+            // that the mint is refused, which `t4` already covers, so this
+            // test must NOT be counted as coverage. Recorded as
+            // INCONCLUSIVE; the run-level audit in `outcome::audit` decides.
+            //
+            // In CI run #19 this branch was taken and the test reported `ok`,
+            // and the `>= 63 passed` gate counted it. That is the defect this
+            // records away.
+            phew_validator_tests::record(
+                "t10_the_admin_override_cannot_admit_a_never_allowed_extension",
+                phew_validator_tests::Outcome::Inconclusive,
+                &format!(
+                    "allow_mint refused ({e}); the config's protocol authority \
+                     belongs to another suite on this shared cluster, so there \
+                     was no override to test"
+                ),
+            );
+            println!("t10: allow_mint not available on this cluster ({e}); override path NOT exercised -> INCONCLUSIVE");
             false
         }
         Err(e) => panic!("allow_mint never landed: {e}"),
@@ -377,4 +396,15 @@ fn t10_the_admin_override_cannot_admit_a_never_allowed_extension() {
         "the override must NOT admit a NEVER_ALLOWED extension, got {reject:?}\n{}",
         meta.logs.join("\n")
     );
+
+    // Only now, and only if the override was actually present, has the stated
+    // subject been exercised.
+    if allowed {
+        phew_validator_tests::record(
+            "t10_the_admin_override_cannot_admit_a_never_allowed_extension",
+            phew_validator_tests::Outcome::Pass,
+            "allow_mint succeeded, the mint_allow PDA was passed to the lock, \
+             and the NEVER_ALLOWED extension was still refused",
+        );
+    }
 }

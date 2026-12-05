@@ -195,7 +195,7 @@ accounting step now requires the binary **by name** and a total of >= 63.
 
 | | |
 |---|---|
-| Local tests, executed | **495** |
+| Local tests, executed | **502** |
 | **Validator tests executed at level F (run #19)** | **53** — `a1`–`a13` 13, `v1`–`v10` 7, `f1`–`f13` 13, Token-2022 `t1`–`t10` 10, transferability `t1`–`t6` 6, concurrency `c1`–`c3` 3, compute 1. Plus 10 offline unit tests = **63 total, 0 failures**. Measured against CI artifact `5db73c4a…`, **not** `ec991eb9…` — see **REPRO-1**. **`t10` is reported `ok` but printed "override path not exercised", so it is INCONCLUSIVE for its stated purpose rather than a 53rd established proposition.** These are NOT added to the 495 local total: they are a different environment and a different artifact. |
 | + CI-only tests executed in run #18 | 47 |
 | + CI-only tests **written, never executed** | **6** |
@@ -479,7 +479,7 @@ cd ../validator && cargo test --lib                   # 10
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**495 is the official local total**, unchanged by the 2026-12-05 F-10
+**502 is the official local total** as of 2026-12-05 (495, plus 7 outcome-model tests in the validator crate: OUTCOME-1). Previously 495, unchanged by the 2026-12-05 F-10
 identity migration: the same suites ran against the new artifact with the same
 results (backend 197, LiteSVM 108, identity gate 22). `scripts/derive-pdas.py`
 adds 6 executed self-checks but is a verification script, not a test suite, so
