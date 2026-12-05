@@ -346,30 +346,34 @@ echo DISJOINT
     record("case C  production inside negative -> REJECT",
            rc != 0 and "PROD_INSIDE_NEG" in out, out)
 
-    # Case D: a junction standing in for a symlink.
+    # Case D: a real POSIX symlink where available, a directory junction on
+    # Windows. `pwd -P` resolves both, so the same defence is exercised - but
+    # which mechanism ran is recorded, because they are not the same evidence.
     prod = mk("D", "real")
     link = os.path.join(root, "D", "aliased")
-    made = _make_junction(link, prod)
-    if made:
+    mech_d = _make_junction(link, prod)
+    if mech_d:
         rc, out = run(prod, link)
-        record("case D  alias -> REJECT  [junction, Windows]",
+        record("case D  alias -> REJECT  [%s]" % mech_d,
                rc != 0 and "IDENTICAL" in out, out)
     else:
-        record("case D  alias -> REJECT", False,
-               "NOT EXECUTED: could not create a junction or symlink here")
+        record_not_executed(
+            "case D  alias -> REJECT",
+            "could not create a symlink or a junction on this host")
 
     # Case E: an alias to a PARENT of production.
     parent = mk("E")
     prod = mk("E", "target")
     alias_parent = os.path.join(root, "E-alias")
-    made = _make_junction(alias_parent, parent)
-    if made:
+    mech_e = _make_junction(alias_parent, parent)
+    if mech_e:
         rc, out = run(prod, os.path.join(alias_parent, "target"))
-        record("case E  alias to a parent -> REJECT  [junction, Windows]",
+        record("case E  alias to a parent -> REJECT  [%s]" % mech_e,
                rc != 0 and "IDENTICAL" in out, out)
     else:
-        record("case E  alias to a parent -> REJECT", False,
-               "NOT EXECUTED: no junction/symlink available")
+        record_not_executed(
+            "case E  alias to a parent -> REJECT",
+            "could not create a symlink or a junction on this host")
 
     rc, out = run(mk("F", "p", "target"), mk("F", "n", "target"))
     record("case F  genuinely independent -> PASS",
@@ -379,11 +383,23 @@ echo DISJOINT
     record("case G  /x/target vs /x/target-negative -> PASS",
            rc == 0 and "DISJOINT" in out, out)
 
-    record_not_executed(
-        "case D/E as POSIX symlinks on Linux",
-        "no WSL distribution, no Docker, and symlink creation needs "
-        "Administrator here. Junctions cover the same aliasing defence and "
-        "pwd -P resolves both, but LINUX SYMLINK behaviour is UNVERIFIED.")
+    # Say what actually ran. An unconditional "NOT EXECUTED" here was wrong:
+    # on Linux these cases DO run as POSIX symlinks, and claiming otherwise
+    # would have hidden exactly the evidence the review asked for.
+    mechs = {m for m in (mech_d, mech_e) if m}
+    if "symlink" in mechs:
+        record("cases D/E used REAL POSIX SYMLINKS", True,
+               "aliasing verified with symlinks on this platform (%s)"
+               % sys.platform)
+    elif mechs:
+        record_not_executed(
+            "cases D/E as POSIX symlinks",
+            "exercised with %s instead: symlink creation needs Administrator "
+            "on this host, and there is no WSL distribution or Docker. "
+            "`pwd -P` resolves both, so the same comparison is exercised, but "
+            "POSIX SYMLINK behaviour is UNVERIFIED here. It executes on the "
+            "Linux runner, where os.symlink succeeds."
+            % "/".join(sorted(mechs)))
 
     shutil.rmtree(root, ignore_errors=True)
 
