@@ -243,6 +243,23 @@ def structural():
                          "artifacts/artifact-gate.log || true"),
          False, "`|| true`")
 
+    # Added 2026-12-05. The enforced CRITICAL_GATES list had fallen behind the
+    # gates that exist, so `|| true` on one of the three newest would have
+    # passed review. This proves the extended list is live.
+    case("neutering a NEWLY LISTED gate with `|| true` is rejected",
+         lambda t: patch(t,
+                         "python3 scripts/decode-programdata.py artifacts/phew-programdata.json",
+                         "python3 scripts/decode-programdata.py artifacts/phew-programdata.json || true"),
+         False, "`|| true`")
+
+    # `set +e` reaches CI-1's outcome by another route: it disables -e, so a
+    # failing gate no longer ends the step. Allowed ONLY when the step then
+    # inspects the code. The real workflow does inspect it (PIPESTATUS), so
+    # this case removes that inspection and asserts the checker objects.
+    case("`set +e` around a gate without inspecting the code is rejected",
+         lambda t: patch(t, "          rc=${PIPESTATUS[0]}\n", "          rc=0\n"),
+         False, "without inspecting an exit code")
+
     case("duplicate-key detection still works",
          lambda t: patch(t, "  validator:\n    runs-on: ubuntu-latest\n",
                          "  validator:\n    runs-on: ubuntu-latest\n"

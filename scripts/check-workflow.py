@@ -94,6 +94,13 @@ CRITICAL_GATES = (
     "scripts/check-crypto-backend.sh",
     "scripts/check-workflow.py",
     "scripts/derive-pdas.py",
+    # Added 2026-12-05. This list had fallen behind the gates that exist: the
+    # three below were in the workflow and NOT in the enforced scan, so a
+    # `|| true` on any of them would have passed review. A gate list that is
+    # not maintained is a gate list that quietly shrinks.
+    "scripts/decode-programdata.py",
+    "scripts/test-ci-fail-closed.py",
+    "outcome-audit",
 )
 
 
@@ -209,6 +216,20 @@ def check_fail_closed(doc, jobs, problems):
                             "advisory. Gates must be able to fail."
                             % (jn, i, step.get("name", "unnamed"), gate)
                         )
+
+                # `set +e` reaches the same place by another route: it disables
+                # -e, so a failing gate no longer ends the step. That is only
+                # acceptable when the step then INSPECTS the code itself.
+                if "set +e" in run and not (
+                    "PIPESTATUS" in run or "$?" in run
+                ):
+                    problems.append(
+                        "%s step %d (%s) disables `set +e` around the critical "
+                        "gate `%s` without inspecting an exit code "
+                        "(PIPESTATUS or $?). The gate's verdict is discarded - "
+                        "this is CI-1 reached by a different route."
+                        % (jn, i, step.get("name", "unnamed"), gate)
+                    )
 
 
 def main() -> int:
