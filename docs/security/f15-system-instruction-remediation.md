@@ -216,17 +216,29 @@ warning; the cost of being wrong is the evidence.
 
 **Recommended order:**
 
-1. Run #19 completes → level-F evidence for `ec991eb9…`.
-2. Owner decides on artifact approval.
-3. Apply this change and F-17 **together**, in one commit, and run §4.
-4. If step 3 of §4 yields `ec991eb9…` the artifact question is already settled
-   — but F-17 **will** change it regardless, because it embeds new strings.
-   So the realistic outcome is one new hash from the pair, requiring one
-   reproducibility round and one approval, not two.
+1. Run #19 completes → level-F evidence for `ec991eb9…`. **Done; the evidence
+   itself is still blocked on retrieval.**
+2. Owner decides on the artifact.
+3. Apply **this change alone**, in its own commit, and run §4.
+4. F-17 separately, in its own commit, after its four values arrive.
 
-That last point matters: **bundling is not just tidiness.** F-17 changes the
-artifact with certainty, so pairing a byte-neutral change with it costs nothing
-extra, while applying them separately would spend two approval cycles.
+> **Changed, 2026-12-05.** This section previously recommended applying this
+> change together with F-17 to spend one approval cycle instead of two. The
+> owner direction requires them separate (§5.1 *"Do not bundle this change
+> with CI-1"*, §7 *"Keep the implementation separate from CI-1 and F-15"*).
+> Complying.
+>
+> The cost of separating is smaller than it first appears, and §2 is why: if
+> this change is byte-neutral as predicted, it consumes **no** artifact
+> decision, so separating it costs nothing at all. The prediction is exactly
+> what makes the owner's sequencing cheap. If the prediction fails, §4 step 3
+> stops the work — and in that case it is far better to be holding a
+> single-purpose three-line diff than one bundled with F-17's new embedded
+> strings, because the cause would be unambiguous.
+>
+> That reverses my earlier reasoning. Separate is better here, and the
+> bundling argument only looked right while the byte-neutrality prediction was
+> being treated as uncertain.
 
 ---
 

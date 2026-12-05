@@ -162,7 +162,7 @@ hash changes **exactly once** and deliberately, with the new hash re-approved.
 **The register was wrong about this one.** It recorded *"2 are deprecations in
 first-party code."* Measured: `grep -n "realloc\|\.resize(" programs/phew-lock/src/*.rs`
 returns **nothing**. The call is inside Anchor 0.31.2's own expansion of
-`#[program]`. We cannot fix it; only an Anchor upgrade can.
+`#[program]`. We cannot fix it; only an Anchor upgrade can — and **that upgrade exists**: `anchor-syn 0.32.3` already emits `.resize()`. See §2.5.
 
 **Security relevance: none directly, but it is a dependency signal.** It says
 Anchor 0.31.2 uses an API Solana has deprecated. It will be resolved by
@@ -175,6 +175,172 @@ change than this warning.
 third-party macro's internal deprecation would mean `#[allow(deprecated)]` over
 our entire program module, which would also hide §2.2 and any future
 first-party deprecation. That trade is clearly bad.
+
+---
+
+## 2.4 Would enabling the three features change the program? Measured.
+
+The owner required this rather than accepting "harmless". It was the right
+thing to require: the three features are **not** three of a kind, and one of
+them would change the program materially.
+
+### 2.4a The feature state, in full
+
+| Feature | Declared in our `[features]`? | Enabled? | In `--check-cfg`? | Who writes the predicate |
+|---|---|---|---|---|
+| `cpi` | ✅ | ❌ | ✅ | — |
+| `default` | ✅ | ✅ (empty) | ✅ | — |
+| `idl-build` | ✅ | ❌ | ✅ | — |
+| `no-entrypoint` | ✅ | ❌ | ✅ | — |
+| `no-idl` | ✅ | ❌ | ✅ | — |
+| `no-log-ix-name` | ✅ | ❌ | ✅ | — |
+| **`anchor-debug`** | ❌ | ❌ | ❌ | `anchor-syn` codegen |
+| **`custom-heap`** | ❌ | ❌ | ❌ | `solana-program-entrypoint` |
+| **`custom-panic`** | ❌ | ❌ | ❌ | `solana-program-entrypoint` |
+
+The last three are exactly the warning set. They are undeclared, unenabled and
+unrecognised, which is why rustc reports them.
+
+### 2.4b `anchor-debug` — enabling it WOULD add instrumentation
+
+Read from `anchor-syn-0.31.3`:
+
+```rust
+// codegen/program/entry.rs:46-52
+fn try_entry<'info>(program_id: &Pubkey, accounts: &'info [AccountInfo<'info>],
+                    data: &[u8]) -> anchor_lang::Result<()> {
+    #[cfg(feature = "anchor-debug")]
+    {
+        msg!("anchor-debug is active");
+    }
+    if *program_id != ID { return Err(…DeclaredProgramIdMismatch.into()); }
+```
+
+```rust
+// codegen/accounts/try_accounts.rs:71-73
+#[cfg(feature = "anchor-debug")]
+::solana_program::log::sol_log(stringify!(#typed_name));
+let #typed_name = anchor_lang::Accounts::try_accounts(…)
+```
+
+So enabling it would, **on every instruction**:
+
+1. emit `msg!("anchor-debug is active")` inside `try_entry`, the single hottest
+   path in the program; and
+2. emit one `sol_log` per declared account, naming it — `CreateTokenLock` alone
+   carries enough accounts that this is a per-account cost on every lock.
+
+Consequences: extra compute units on every call (logging is not free, and
+`O-6`'s measured `create_token_lock` budget would have to be re-measured),
+larger logs, and account identifiers written into public transaction logs.
+It would also change the artifact, so `ec991eb9…` would be invalidated.
+
+**Verdict: must never be enabled in a deployable artifact.** Not merely
+unnecessary — actively harmful to a custody program's compute budget and log
+surface.
+
+### 2.4c `custom-heap` and `custom-panic` — opt-OUT hooks, not debug switches
+
+These are the opposite of what the names suggest. From
+`solana-program-entrypoint-2.3.0`:
+
+```rust
+macro_rules! custom_heap_default {
+    () => {
+        #[cfg(all(not(feature = "custom-heap"), target_os = "solana"))]
+        #[global_allocator]
+        static A: $crate::BumpAllocator = $crate::BumpAllocator {
+            start: $crate::HEAP_START_ADDRESS as usize,
+            len: $crate::HEAP_LENGTH,
+        };
+    };
+}
+```
+
+Note `not(feature = "custom-heap")`. The feature **suppresses** the default
+`BumpAllocator`; it does not add anything. Enabling it without supplying our own
+`#[global_allocator]` leaves the program with **no allocator at all**.
+
+`custom_panic_default` is the same shape, and its own documentation is explicit:
+*"This must be used if the entrypoint macro is not used, and no other panic
+handler has been defined; otherwise compilation will fail with a missing
+`custom_panic` symbol."*
+
+**Verdict: enabling either without writing a replacement breaks the build —**
+and if it somehow linked, a custody program with no heap allocator is
+catastrophically worse than a warning. They exist so a program *can* override
+these; we do not want to.
+
+### 2.4d What this means for the warnings
+
+All three predicates are `false`, and that is the correct state for all three
+for **different reasons**: one would add hot-path instrumentation, two would
+remove required runtime machinery. The `[lints.rust] check-cfg` remedy in §2.1
+is therefore right precisely because it declares the names **without** making
+them enableable — the distinction that matters, and the reason adding them to
+`[features]` would be the wrong fix.
+
+---
+
+## 2.5 §2.3's upstream fix exists, and is already in our tree
+
+Asked for under F-15's third cause. The answer is more interesting than
+expected.
+
+`anchor-syn 0.31.3` emits the deprecated call:
+
+```rust
+// codegen/accounts/constraints.rs:463
+__field_info.realloc(#new_space, #zero)?;
+// codegen/program/idl.rs:239
+idl_ref.realloc(new_account_space, false)?;
+```
+
+`anchor-syn 0.32.3` has already fixed it:
+
+```rust
+// codegen/accounts/constraints.rs:467
+__field_info.resize(#new_space)?;
+// codegen/program/idl.rs:239
+idl_ref.resize(new_account_space)?;
+```
+
+**So the upstream remediation is released: Anchor 0.32.x.** No fork, no patch
+and no modification of generated code is needed — which is what the owner
+direction prohibited anyway.
+
+### 2.5a The unexpected part: both Anchor versions are already compiled in
+
+`Cargo.lock` carries **two complete Anchor trees**:
+
+```
+anchor-lang 0.31.3   <- our direct dependency (Cargo.toml: "0.31.2")
+anchor-lang 0.32.3   <- via kaigan 0.5.0 <- mpl-core 0.12.1 ("anchor" feature)
+```
+
+and the same doubling for `anchor-syn`, `anchor-derive-accounts`,
+`anchor-attribute-*` — nine crate families, each at two versions, all inside
+`phew-lock`'s own graph.
+
+That is **not** a finding about F-15, and it is not being presented as one. It
+is recorded because it was discovered while answering F-15 and is the kind of
+thing an auditor should be told rather than left to find: the artifact links
+two versions of its own framework's macro machinery.
+
+### 2.5b Upgrading is NOT recommended as part of F-15
+
+Moving our direct dependency to Anchor 0.32.x would clear the `realloc` warning
+and collapse the duplication. It would also be a **major framework upgrade to a
+custody program**, changing the artifact substantially.
+
+It needs its own decision, its own full regression run and its own review of
+what changed between 0.31 and 0.32 — including whether anything touches
+discriminators, account layouts or error codes, none of which I have examined.
+**I am not proposing it here, and F-15 should not be the vehicle for it.**
+
+F-15's `realloc` row therefore stays: **no action, accept and record** — with
+the correction that an upstream fix does exist and is reachable, rather than the
+previous implication that we are simply stuck.
 
 ---
 
@@ -198,8 +364,24 @@ approve. Changing `lib.rs:21` now produces a *different* binary, which would:
 
 **Clearing 2 of 13 warnings is not worth re-opening the artifact that F-10 was
 just resolved to pin down.** The right sequence is: level F on `ec991eb9…` →
-approval → then F-15 §2.2 and F-17 together in one deliberate rebuild with one
-re-approval.
+artifact decision → then F-15 §2.2.
+
+> **Superseded, 2026-12-05.** An earlier version of this section recommended
+> applying F-15 §2.2 and F-17 **together**, to spend one approval cycle
+> instead of two. The owner direction of 2026-12-05 requires them separate
+> (§5.1: *"Do not bundle this change with CI-1"*; §7: *"Keep the
+> implementation separate from CI-1 and F-15"*).
+>
+> Complying. The factual consequence stands and is the owner's to weigh: three
+> separate changes to the program or its manifest mean up to **three**
+> reproducibility rounds and **three** artifact decisions rather than one. The
+> benefit is that each lands as an independently reviewable diff, which for a
+> custody program is a defensible trade — and reviewability was the stated
+> objective of the whole F-10 exercise.
+>
+> F-15 §2.2 is additionally predicted to be **byte-neutral**, so if that
+> prediction holds it consumes no artifact decision at all, and the cost of
+> separating it is zero.
 
 The `Cargo.toml`-only fix in §2.1 would clear 11 of 13 warnings without
 touching the binary, and could be done at any time — but it is a change to the
@@ -271,10 +453,28 @@ outside this phase's scope.
 
 ---
 
-## 6. F-15 status
+## 6. F-15 status — five states, kept separate
 
-**`OPEN`, fully inventoried, nothing fixed.** 13 warnings measured across 5
-distinct causes; 11 fixable without touching the binary, 1 fixable in
-first-party code, 1 not fixable by us. No warning indicates a defect in the
-deployable artifact. Two register inaccuracies corrected (the unique count, and
-the claim that both deprecations are first-party).
+The owner direction requires F-15 to carry distinct statuses rather than one
+label, because "investigated" and "fixed" are very different claims.
+
+| State | `unexpected_cfgs` (11) | `system_instruction` (1) | `realloc` (1) |
+|---|---|---|---|
+| **Investigation** | ✅ complete — §2.1, §2.4 | ✅ complete — §2.2 | ✅ complete — §2.3, §2.5 |
+| **Proposed remediation** | ✅ `[lints.rust] check-cfg`, §2.1 | ✅ [separate proposal](f15-system-instruction-remediation.md) | ⛔ **none — correctly** |
+| **Implementation** | ❌ not applied | ❌ not applied | n/a |
+| **Artifact verification** | ❌ — expected byte-neutral, unmeasured | ❌ — **predicted** byte-neutral, unmeasured | n/a |
+| **Final acceptance** | ❌ owner | ❌ owner | ❌ owner, as *accept and record* |
+
+**Overall: `OPEN`. Investigated in full; nothing implemented; no artifact
+changed.**
+
+Measured: **13 displayed warnings + 5 suppressed duplicates = 18**, across
+**5 distinct causes**. 11 are fixable without touching the binary, 1 in
+first-party code, 1 only by an upstream version we are not proposing to adopt.
+
+**No warning indicates a defect in the deployable artifact.** Three register
+inaccuracies corrected along the way: the "12 unique" count, the claim that
+both deprecations are first-party, and the implication that the `realloc`
+deprecation has no upstream fix (§2.5 — it does, in Anchor 0.32.x, which is
+already in our dependency graph twice over).
