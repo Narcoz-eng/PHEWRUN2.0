@@ -11,6 +11,79 @@ itself, not the analysis.
 
 ---
 
+## 0. Status — 2026-12-05: the address has arrived, the verification has not
+
+Option 2 was approved on 2026-12-03. On **2026-12-05 the owner supplied the
+fresh public Program ID**:
+
+```
+C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk
+```
+
+Recorded in [`program-identity.json`](program-identity.json) under
+`decision.owner_supplied_address`. **`program_id` is deliberately NOT yet
+changed and `status` remains `PROVISIONAL`**, because the owner's local
+verification has not yet been reported back.
+
+### 0.1 Section 2 validation — executed, all seven checks pass
+
+Run locally on 2026-12-05 against the address alone. **No key material of any
+kind was involved**; every one of these is a property of the public address.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Decodes as canonical base58 | ok |
+| 2 | Decodes to exactly 32 bytes | ok — `a383577f0c004cb49db616d7d06cfb5fc76ac5d6066a24347442be762522e193` |
+| 2 | Re-encodes to the identical string | ok — canonical, not a padded or ambiguous form |
+| 3 | Is a valid ed25519 point | ok — `x²` is a quadratic residue, so the compressed point decompresses |
+| 4 | Differs from the provisional `PhewLock1111…` | ok |
+| 5 | Is neither retired identity | ok — not `PhewLock1111…`, not `2aczuNTKm5sT…` |
+| 6 | Is not a known foreign program ID | ok |
+| 7 | Absent from all nine scanned configuration sources | ok — nothing to collide with |
+
+**The one that matters, stated precisely.** Check 3 says the address is *on the
+curve*, which is exactly what the retired `PhewLock1111…` literal also was
+(§2.5). On-curve is **not** evidence that a key exists in anyone's hands — it is
+only evidence that one could. The whole of F-10 is the gap between those two
+statements, and **no local check I can run closes it.** Only the owner, holding
+the file, can.
+
+### 0.2 What is still missing, and why it is not a formality
+
+The owner must run, on their own machine:
+
+```bash
+python3 scripts/check-program-identity.py \
+    --keypair <path to the owner-held keypair> \
+    --expect  C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk
+```
+
+and report the one line beginning `build keypair public address`.
+
+**Why `--expect` had to be added first.** Without it the command could not
+succeed even with a correct key. Check 7 compares the keypair's public half
+against the manifest's `program_id`, which is still the retired
+`PhewLock1111…` — so the owner would have read
+`keypair is C1Hcck…, approved identity is PhewLock111…`, a correct failure that
+says nothing about whether the key matches the address. `--expect` retargets
+that one check and nothing else; four regression cases now hold it to that,
+including one asserting it does **not** loosen the artifact check.
+
+**What the verification establishes that nothing else can.** That the address
+written into `declare_id!` is one the owner can actually sign for. If it is not,
+the migration would replace an identity nobody can control with a *different*
+identity nobody can control — the same defect, newly minted, and this time with
+the appearance of having been fixed.
+
+### 0.3 Still blocked, by the owner's own stop condition
+
+Per §1 of the execution plan, until the owner reports **PASS**:
+`programs/` untouched, `declare_id!` unchanged, PDA derivations unchanged,
+deployment configuration unchanged, no Squads governance, no `--approve`, no
+push, no deploy. All of that holds as of this commit.
+
+---
+
 ## 1. What you are deciding, in one paragraph
 
 `programs/phew-lock/src/lib.rs:39` declares the program's address as

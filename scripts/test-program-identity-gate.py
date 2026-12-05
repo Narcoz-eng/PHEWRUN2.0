@@ -130,10 +130,12 @@ def finalize(tmp):
                  approved_by="test fixture")
 
 
-def run(tmp, keypair=None):
+def run(tmp, keypair=None, expect=None):
     cmd = [sys.executable, "-I", GATE, "--root", tmp]
     if keypair:
         cmd += ["--keypair", keypair]
+    if expect:
+        cmd += ["--expect", expect]
     p = subprocess.run(cmd, capture_output=True, text=True)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
@@ -297,6 +299,79 @@ def _(tmp):
     return {"keypair": kp}
 
 
+# -- the owner ceremony: --expect retargets check 7 and nothing else -------
+#
+# Added 2026-12-05, when the owner supplied the fresh public address. Before
+# any source change the manifest still records the RETIRED identity, so the
+# default comparison in check 7 fails for a reason that tells the owner
+# nothing about the key they hold. --expect exists for that one moment.
+#
+# OWNER = the real owner-supplied PUBLIC address. Public by construction: it
+# is the program ID. No private material is involved in any fixture here; the
+# gate reads bytes 32..64 and these files hold 32 zero bytes in the secret
+# half.
+OWNER = "C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk"
+
+
+def pubkey_only_keypair(path, address):
+    """A keypair-shaped file whose PUBLIC half is `address` and whose secret
+    half is 32 zero bytes. Not a usable key, and not meant to be."""
+    n = 0
+    for ch in address:
+        n = n * 58 + ALPHABET.index(ch)
+    io.open(path, "w", encoding="utf-8").write(
+        json.dumps([0] * 32 + list(n.to_bytes(32, "big"))))
+    return path
+
+
+@case("--expect lets the owner verify a key the manifest does not yet record",
+      False, "matches %s (the expected address)" % OWNER)
+def _(tmp):
+    # Today's exact state: manifest PROVISIONAL, still recording the retired
+    # identity. The gate must still FAIL overall - F-10 is unresolved - while
+    # check 7 reports a clean match. Both halves of that matter: a pass here
+    # would mean --expect had become a way to approve an identity.
+    seed(tmp)
+    kp = pubkey_only_keypair(os.path.join(tmp, "owner.json"), OWNER)
+    return {"keypair": kp, "expect": OWNER}
+
+
+@case("--expect disagreeing with the keypair fails", False,
+      "the expected address is")
+def _(tmp):
+    seed(tmp); finalize(tmp)
+    kp = pubkey_only_keypair(os.path.join(tmp, "other.json"), OTHER)
+    return {"keypair": kp, "expect": OWNER}
+
+
+@case("a malformed --expect is rejected, not ignored", False,
+      "not a valid program address")
+def _(tmp):
+    # The dangerous failure mode: a typo in the ceremony silently skipping the
+    # comparison, so the owner reads "no failures" as "my key matches".
+    seed(tmp); finalize(tmp)
+    kp = pubkey_only_keypair(os.path.join(tmp, "owner.json"), OWNER)
+    return {"keypair": kp, "expect": "not!base58!at!all"}
+
+
+@case("--expect does NOT loosen the artifact check", False,
+      "artifact")
+def _(tmp):
+    # --expect must not become a general bypass. Everything else is still
+    # compared against the manifest: here the manifest is FINAL and internally
+    # consistent, check 7 matches, and the gate must still fail because the
+    # artifact embeds a different identity.
+    seed(tmp); finalize(tmp)
+    patch(tmp, LIB, CURRENT, OTHER)
+    patch(tmp, ANCHOR, CURRENT, OTHER)
+    patch(tmp, ITEST, CURRENT, OTHER)
+    patch(tmp, VENC, CURRENT, OTHER)
+    patch(tmp, WF, CURRENT, OTHER)
+    set_manifest(tmp, program_id=OTHER)
+    kp = pubkey_only_keypair(os.path.join(tmp, "owner.json"), OTHER)
+    return {"keypair": kp, "expect": OTHER}
+
+
 def main():
     sys.stdout.write("== program identity gate: regression tests ==\n")
     sys.stdout.write("off-curve fixture: %s\n\n" % OFF_CURVE)
@@ -305,7 +380,8 @@ def main():
         tmp = tempfile.mkdtemp(prefix="phew-idgate-")
         try:
             extra = fn(tmp) or {}
-            code, out = run(tmp, keypair=extra.get("keypair"))
+            code, out = run(tmp, keypair=extra.get("keypair"),
+                            expect=extra.get("expect"))
             got_pass = code == 0
             why = []
             if got_pass != expect_pass:

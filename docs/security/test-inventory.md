@@ -61,11 +61,11 @@ Windows 11 development host. Counts are the runner's own `tests` / `pass` /
 | **subtotal, node:test** | | **355** | **355** | **0** | **0** | **0** |
 | LiteSVM integration, **11** binaries (1.2) | `cargo test` | **108** | 108 | 0 | 0 | 0 |
 | validator harness unit (`cargo test --lib`) | `cargo test` | **10** | 10 | 0 | 0 | 0 |
-| **program identity gate regression suite** | `python3` | **18** | 18 | 0 | 0 | 0 |
-| **TOTAL LOCAL** | | **491** | **491** | **0** | **0** | **0** |
+| **program identity gate regression suite** | `python3` | **22** | 22 | 0 | 0 | 0 |
+| **TOTAL LOCAL** | | **495** | **495** | **0** | **0** | **0** |
 
 Arithmetic, shown: `197 + 18 + 29 + 13 + 23 + 13 + 28 + 34 = 355`; then
-`355 + 108 + 10 + 18 = 491`.
+`355 + 108 + 10 + 22 = 495`.
 
 The identity-gate suite is counted here because it **executes** and asserts
 behaviour, like any other suite: 1 positive case proving a consistent FINAL
@@ -195,12 +195,12 @@ accounting step now requires the binary **by name** and a total of >= 63.
 
 | | |
 |---|---|
-| Local tests, executed | **491** |
+| Local tests, executed | **495** |
 | + CI-only tests executed in run #18 | 47 |
 | + CI-only tests **written, never executed** | **6** |
 | **Distinct tests across both environments** | **489** |
 
-`491 + 47 + 6 = 544`. **538 of 544 have executed at least once**, 0 failures,
+`495 + 47 + 6 = 548`. **542 of 548 have executed at least once**, 0 failures,
 0 skipped, 0 ignored, 0 filtered. **6 have executed nowhere.**
 
 ### 2.1 Written, compiled, executed, passed - kept apart
@@ -467,10 +467,10 @@ cd ../validator && cargo test --lib                   # 10
 
 | Category | Count | Level |
 |---|---:|---|
-| **Test-runner tests executed locally** | **491** | A |
+| **Test-runner tests executed locally** | **495** | A |
 | Test-runner tests executable in CI only, executed in run #18 | 47 | B, D, F |
 | Test-runner tests written but **never executed anywhere** | **6** | `rpc_transferability.rs`, invariant I16 |
-| **Distinct tests** | **544** | |
+| **Distinct tests** | **548** | |
 | of those, executed in CI | 472 | 11 are level A only; 6 have executed nowhere |
 | SQL assertion lines | 22 | A, B |
 | Migration-embedded verification blocks (0009 only, enumerated) | 3 | A, B |
@@ -478,7 +478,7 @@ cd ../validator && cargo test --lib                   # 10
 | Failures, anywhere | **0** | |
 | Skipped / ignored / todo, anywhere | **0** | |
 
-**491 is the official local total**, measured 2026-12-03.
+**495 is the official local total**, measured 2026-12-05 (491 on 2026-12-03, plus the four `--expect` cases).
 Superseded figures, kept so the trail is auditable: **434** retracted (not
 reconstructable), **418** superseded (folded 22 SQL assertions into the test
 total), **396** superseded (correct at the time, before RES-4 and R1-a),
@@ -489,7 +489,7 @@ superseded (before `a21`), **436** superseded (before a22-a26), **441**
 superseded (before the burn probes), **453** superseded (before the
 external-stranding probes and the §7 classification table).
 
-**538 of 544 distinct tests have executed, with 0 failures.** The 13 R1-a
+**542 of 548 distinct tests have executed, with 0 failures.** The 13 R1-a
 tests that had executed nowhere ran in run #18: 13 passed, 0 failed, 0 ignored,
 0 filtered, 82.41 s. **Six have executed nowhere** - `rpc_transferability.rs`,
 invariant I16 - and are reported as written, not as evidence.

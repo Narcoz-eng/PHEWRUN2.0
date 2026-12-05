@@ -6,8 +6,25 @@
     "option": 2,
     "label": "fresh program keypair, generated and retained by the owner",
     "decided_at": "2026-12-03",
-    "public_address_supplied": false,
-    "notes": "Option 2 approved by the owner on 2026-12-03. The existing build key 2aczuNTKm5sToz7wRLVLTGuFV8PzheH66aUheTvYc9Lb is rejected as the final protocol identity. Vanity grinding not required. The owner generates and retains the keypair; the developer must not. Until the owner supplies the new PUBLIC address, program_id below remains the provisional hand-written literal and status remains PROVISIONAL, which this gate treats as a FAILURE because F-10 is unresolved."
+    "public_address_supplied": true,
+    "notes": "Option 2 approved by the owner on 2026-12-03. The existing build key 2aczuNTKm5sToz7wRLVLTGuFV8PzheH66aUheTvYc9Lb is rejected as the final protocol identity. Vanity grinding not required. The owner generates and retains the keypair; the developer must not. Until the owner supplies the new PUBLIC address, program_id below remains the provisional hand-written literal and status remains PROVISIONAL, which this gate treats as a FAILURE because F-10 is unresolved.",
+    "owner_supplied_address": "C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk",
+    "owner_supplied_at": "2026-12-05",
+    "owner_local_verification": {
+      "result": "NOT YET REPORTED",
+      "procedure": "python3 scripts/check-program-identity.py --keypair <owner path> --expect C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk",
+      "note": "Run by the owner on the owner's machine. The developer never sees the keypair file. The script reads bytes 32..64 only. Until the owner reports the result of this command, program_id below is NOT changed and status remains PROVISIONAL: an address that decodes correctly proves only that it is a well-formed point, not that anyone holds the corresponding key. That distinction is the whole of F-10."
+    },
+    "local_validation_2026_12_05": {
+      "canonical_base58_32_bytes": true,
+      "bytes_hex": "a383577f0c004cb49db616d7d06cfb5fc76ac5d6066a24347442be762522e193",
+      "on_ed25519_curve": true,
+      "differs_from_provisional_id": true,
+      "is_not_a_retired_identity": true,
+      "is_not_a_known_foreign_program": true,
+      "absent_from_scanned_configuration": true,
+      "script": "see the section 2 validation recorded in docs/security/program-identity-decision.md"
+    }
   },
   "approved_at": null,
   "approved_by": null,

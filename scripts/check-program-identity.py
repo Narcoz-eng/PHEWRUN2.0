@@ -12,6 +12,7 @@ NOT rely on finding a base58 string in the binary, because the compiler does
 not emit one (measured: 0 occurrences of either address as ASCII).
 
     python3 scripts/check-program-identity.py [--root DIR] [--keypair PATH]
+                                              [--expect ADDRESS]
 
 Exit 0 = every check passed. Exit 1 = a mismatch, a stale identity, or an
 unresolved identity decision. Exit 2 = the gate could not run.
@@ -24,6 +25,16 @@ is skipped when no path is given, because `cargo build-sbf` generates a
 throwaway keypair in CI that can never match an owner-held address; making it
 unconditional would make CI permanently red for a non-defect. See
 docs/security/program-identity-gate.md §4.
+
+On --expect: compares the keypair's public address against an address given
+on the command line INSTEAD of the manifest's program_id. This exists for
+exactly one situation: the owner has generated the fresh identity and needs
+to confirm, before any source change, that the public address they sent
+matches the key they hold. At that moment the manifest still records the
+retired identity, so the default comparison would fail for an uninteresting
+reason and tell the owner nothing. --expect retargets check 7 and nothing
+else: the configuration and artifact checks still compare against the
+manifest. It is not used in CI.
 """
 import io
 import json
@@ -141,14 +152,28 @@ def read(root, rel):
 def main(argv):
     root = "."
     keypair = os.environ.get("PHEW_PROGRAM_KEYPAIR") or None
+    expect = None
     i = 1
     while i < len(argv):
         if argv[i] == "--root":
             root = argv[i + 1]; i += 2
         elif argv[i] == "--keypair":
             keypair = argv[i + 1]; i += 2
+        elif argv[i] == "--expect":
+            expect = argv[i + 1]; i += 2
         else:
             sys.stderr.write("unknown argument: %s\n" % argv[i])
+            return 2
+
+    if expect is not None:
+        # Validated exactly as the manifest's own identity is, so that a
+        # mistyped ceremony argument cannot be mistaken for a key mismatch.
+        try:
+            if b58encode(b58decode_32(expect)) != expect:
+                raise ValueError('non-canonical base58 encoding')
+        except ValueError as e:
+            sys.stderr.write('FAIL: --expect is not a valid program address: %s' % e)
+            sys.stderr.write(chr(10))
             return 2
 
     sys.stdout.write("== program identity gate ==\n")
@@ -300,11 +325,15 @@ def main(argv):
                    "could not read a public key from the file: %s" % type(e).__name__)
             pub = None
         if pub is not None:
-            if pub == approved:
-                r.ok("build keypair public address", "matches %s" % pub)
+            target = expect if expect is not None else approved
+            label = ("the expected address" if expect is not None
+                     else "the approved identity")
+            if pub == target:
+                r.ok("build keypair public address",
+                     "matches %s (%s)" % (pub, label))
             else:
                 r.fail("build keypair public address",
-                       "keypair is %s, approved identity is %s" % (pub, approved))
+                       "keypair is %s, %s is %s" % (pub, label, target))
 
     # ── summary ───────────────────────────────────────────────────────────
     sys.stdout.write("\n")

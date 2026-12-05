@@ -103,6 +103,60 @@ same bytes `solana-keygen pubkey` prints. The secret half is never compared,
 never printed, never written. On a read error it reports the exception *type*
 and never echoes file contents.
 
+## 4a. `--expect`, and the one moment it exists for
+
+Added 2026-12-05, when the owner supplied the fresh public Program ID
+`C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk`.
+
+```bash
+python3 scripts/check-program-identity.py --keypair PATH --expect ADDRESS
+```
+
+`--expect` makes check 7 compare the keypair's public half against `ADDRESS`
+instead of against the manifest's `program_id`. **It retargets that one check
+and nothing else**: the configuration scan and the artifact check still compare
+against the manifest.
+
+### Why it is necessary rather than convenient
+
+The owner's verification has to happen **before** any source change — that is
+the point of it. But before the migration the manifest still records the retired
+`PhewLock1111…`, so the default comparison produces:
+
+```
+FAIL  build keypair public address   keypair is C1Hcck..., approved identity is PhewLock111...
+```
+
+That is a correct failure and a useless one. It reports a mismatch the owner
+already knows about, and says nothing about the question actually being asked:
+*does the address I sent correspond to the key I hold?* Without `--expect` the
+ceremony could not return a meaningful result at any point, because the only
+configuration that would make it pass is the configuration it is supposed to
+authorise. A verification step that cannot be performed until after the change
+it gates is not a verification step.
+
+### Why it is not a hole
+
+The obvious objection is that an argument which overrides a comparison is a
+bypass. Four regression cases exist to hold it to its scope:
+
+* **Case 19** — the ceremony as actually run. Check 7 reports a clean match
+  **and the gate still exits 1**, because `status` is `PROVISIONAL`. Passing
+  here would mean `--expect` had become a way to approve an identity.
+* **Case 20** — a keypair that disagrees with `--expect` fails.
+* **Case 21** — a malformed `--expect` exits 2. This guards the genuinely
+  dangerous outcome: a typo quietly skipping the comparison, letting the owner
+  read "no failures" as "my key matches".
+* **Case 22** — with `--expect` satisfied and the manifest consistent, an
+  artifact embedding a different identity still fails.
+
+`--expect` is **not used in CI**, and after the migration it is unnecessary:
+`program_id` will be the owner's address, so the default comparison is the
+right one and check 7 goes back to being the deploy-ceremony check described in
+section 4.
+
+---
+
 ## 5. The binary check decodes, it does not string-search
 
 The decision requires: *"The gate must inspect the binary representation, not
@@ -135,14 +189,14 @@ and must be investigated rather than tolerated.
 > exists to provide. §3 of the decision says the same: *"Do not hand-patch the
 > `.so` binary."*
 
-## 6. Regression evidence — 18 cases, all executed
+## 6. Regression evidence — 22 cases, all executed
 
 `scripts/test-program-identity-gate.py`. Each case builds an **isolated copy**
 of the relevant files in a temp directory, mutates one thing, and runs the
 gate. **The working tree is never modified.**
 
 ```
-18 passed, 0 failed, 18 cases
+22 passed, 0 failed, 22 cases
 IDENTITY GATE REGRESSION TESTS PASSED
 ```
 
@@ -166,9 +220,23 @@ IDENTITY GATE REGRESSION TESTS PASSED
 | 16 | a keypair whose public address **matches** | **PASS** |
 | 17 | a keypair whose public address differs | FAIL |
 | 18 | a malformed keypair file | FAIL — not skipped |
+| 19 | `--expect` matching, manifest not yet migrated | check 7 **matches**, gate still FAIL |
+| 20 | `--expect` disagreeing with the keypair | FAIL |
+| 21 | a malformed `--expect` argument | exit 2 — rejected, not ignored |
+| 22 | `--expect` + an artifact built from another ID | FAIL — `--expect` is not a bypass |
 
 **Case 1 is the most important.** Without it, a gate that rejects everything
 would look identical to a working one, and today's failure would mean nothing.
+Cases 19-22 were added on 2026-12-05 with the `--expect` flag (section 4a).
+Case 19 is the shape of the owner's actual ceremony and asserts **both** halves
+of the intended behaviour: check 7 reports a clean match while the gate still
+fails overall, because F-10 is unresolved and `--expect` must never be a way to
+approve an identity. Case 22 is the same concern from the other side — with
+`--expect` satisfied and the manifest internally consistent, an artifact
+embedding a different identity must still fail. Case 21 guards the dangerous
+reading: a typo in the ceremony silently skipping the comparison, so the owner
+reads "no failures" as "my key matches".
+
 Case 15 and case 18 guard the two silent-pass holes: an absent artifact and an
 unreadable keypair must never read as success.
 

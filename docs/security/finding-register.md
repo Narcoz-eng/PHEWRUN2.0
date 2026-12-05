@@ -4,7 +4,7 @@
 disagrees about a finding's status, this file is current and the other is
 superseded.
 
-Date: 2026-12-03 · Branch `security/closure-phase` · HEAD `1a12db0`
+Date: 2026-12-05 · Branch `security/closure-phase` · HEAD `aee42f0`
 Artifact `ad9ffb02982d07d5c108e4dd2e5aebd3959c4b36699ff7023f15c7a87bdaef1f`
 
 ## Status vocabulary
@@ -48,9 +48,20 @@ proving the scenario, or the work moved to another milestone.
 > grinding is not required. The developer must not generate the keypair and
 > will receive the **public address only**.
 >
-> **Still open, and blocked on one input: the owner's new public address.**
-> Until it arrives, `programs/` stays untouched, `declare_id!` is unchanged,
-> no PDA derivation is changed and no Squads governance is created. The
+> **2026-12-05 — the address has arrived; the verification has not.** The owner
+> supplied `C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk`. All seven section-2
+> validation checks pass: canonical base58, exactly 32 bytes, on the ed25519
+> curve, not either retired identity, not a known foreign program, absent from
+> all nine scanned sources. **None of that is evidence that anyone holds the
+> key** — the retired `PhewLock1111…` was on-curve too, and that is precisely
+> what F-10 is about.
+>
+> **Still open, and still blocked on one input: the owner's local PASS.** The
+> owner must run `check-program-identity.py --keypair <path> --expect C1Hcck…`
+> and report the result; the developer never sees the file. Until then
+> `programs/` stays untouched, `declare_id!` is unchanged, no PDA derivation is
+> changed and no Squads governance is created. `program_id` in the manifest is
+> deliberately **not** updated and `status` remains `PROVISIONAL`. The
 > migration plan is `program-identity.md` §5, re-ordered by the decision's §3.
 
 | | |
@@ -64,9 +75,10 @@ proving the scenario, or the work moved to another milestone.
 | **New consequence** | **An already-created collection is permanently orphaned by an identity change.** The collection is an `UncheckedAccount` with no address constraint and is not pinned in `GlobalConfig`; what makes it the protocol's is that its mpl-core update authority is the `config` PDA (`s10`: 4 mint attempts, admin and stranger, all `Custom(26)`). `config` is `["config"] + program_id`, so it moves — and **nobody** can sign for the old one, the old program least of all. Costs nothing today (no collection exists outside test runs); unrecoverable the moment one is created on a real cluster. [`f10-impact-inventory.md`](f10-impact-inventory.md) §A.5. |
 | **Exploit scenario** | Not an exploit — a deployment impossibility. Deploying today's artifact under the available key would load, report executable, then fail **every instruction** with Anchor `DeclaredProgramIdMismatch` (4100), verified in `anchor-syn-0.31.3/src/codegen/program/entry.rs:51`. |
 | **Blocking** | all deployment; level E evidence; the external audit (an audit of this artifact reviews bytes guaranteed to be replaced) |
-| **Enforcement added 2026-12-03** | **The identity gate now exists and is executed.** `scripts/check-program-identity.py` asserts that `declare_id!`, `Anchor.toml`, both `LOCK_ID` constants, the CI workflow and the **32 raw bytes embedded in the artifact** all name the identity approved in `docs/security/program-identity.json`, and that no retired identity survives anywhere. **It currently FAILS on exactly one check — `status=PROVISIONAL`, i.e. F-10 itself.** Proven able to pass: 18 regression cases, 1 positive and 17 deliberate mismatches, **18 passed / 0 failed**. Runs in the `program` job before anything approves or deploys bytes. Evidence: [`program-identity-gate.md`](program-identity-gate.md). |
+| **Enforcement added 2026-12-03** | **The identity gate now exists and is executed.** `scripts/check-program-identity.py` asserts that `declare_id!`, `Anchor.toml`, both `LOCK_ID` constants, the CI workflow and the **32 raw bytes embedded in the artifact** all name the identity approved in `docs/security/program-identity.json`, and that no retired identity survives anywhere. **It currently FAILS on exactly one check — `status=PROVISIONAL`, i.e. F-10 itself.** Proven able to pass: **22 regression cases, 22 passed / 0 failed** — 1 positive control and 21 deliberate mismatches, including four added on 2026-12-05 for the `--expect` ceremony flag (one of which asserts that `--expect` does **not** loosen the artifact check). Runs in the `program` job before anything approves or deploys bytes. Evidence: [`program-identity-gate.md`](program-identity-gate.md). |
 | **Remediation** | owner picks one of three options — **Option 2 chosen** — then: change `declare_id!` + `Anchor.toml` + 4 harness constants + 3 CI sites → rebuild → re-baseline artifact with written justification → re-run all 344 tests → regenerate IDL → add `security_txt` |
 | **Evidence** | `program-identity.md` (§1.2a measured, §1.2b the collection), `program-identity-decision.md`, **`f10-impact-inventory.md`** (complete account inventory and the existing-state assessment), `scripts/measure-program-id.py` |
+| **Address supplied 2026-12-05** | Owner-provided public Program ID **`C1Hcck3u7xMnLQKCWBEbdURZPA6ivJXfYPw8a176Esuk`** (`a383577f0c004cb49db616d7d06cfb5fc76ac5d6066a24347442be762522e193`). Recorded in `program-identity.json` under `decision.owner_supplied_address`; `program_id` **unchanged** and `status` **still `PROVISIONAL`**, because the owner's local keypair verification has not been reported. The gate gained `--expect` so that verification can be performed *before* the source change it gates — without it the ceremony could only pass once the configuration it is meant to authorise was already in place. [`program-identity-decision.md`](program-identity-decision.md) §0. |
 | **Existing state at risk** | **None.** No deployment on any cluster, no `ProgramData`, no on-chain position, no collection, **no user funds.** Verified by configuration and repository search — `f10-impact-inventory.md` §B.2. The whole migration cost today is a rebuild, a re-baseline and a re-run. |
 | **Owner** | **project owner** |
 | **Closure criteria** | signed decision; artifact rebuilt and re-baselined; every PDA and vault address re-derived; full suite green on the new identity; IDL `address` matches |
