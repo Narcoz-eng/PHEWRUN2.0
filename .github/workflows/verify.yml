@@ -160,6 +160,17 @@ jobs:
           echo "production-build-size=$(cat provenance/production.size)"
           echo "production-build-commit=$(cat provenance/production.commit)"
 
+          # Also as an annotation: the log needs credentials, and this is
+          # the number every later provenance claim rests on.
+          { echo "artifact: target/deploy/phew_lock.so"
+            echo "sha256:   $(cat provenance/production.sha256)"
+            echo "size:     $(cat provenance/production.size) bytes"
+            echo "commit:   $(cat provenance/production.commit)"
+            echo "GITHUB_SHA: $GITHUB_SHA"
+          } > provenance/fingerprint.txt
+          python3 scripts/ci_annotate.py \
+            --title "CI-2 production fingerprint" provenance/fingerprint.txt
+
       # ── program identity gate (F-10) ──────────────────────────────────
       # Asserts that declare_id!, Anchor.toml, every LOCK_ID constant, this
       # workflow, and the 32 raw bytes actually embedded in the compiled
@@ -435,6 +446,16 @@ jobs:
             strings dist/phew_lock.so | grep -E 'platform-tools|/home/runner' | sort -u | sed 's/^/#   /'
           } > dist/embedded-paths.txt
           cat dist/embedded-paths.txt
+
+          # The published identity, the toolchain manifest and the REPRO-1
+          # path counts, into annotations: downloading the artifact needs
+          # credentials (401), so none of this was readable after run #21.
+          python3 scripts/ci_annotate.py --tail 40 \
+            --title "CI-2 published artifact + toolchain" \
+            dist/toolchain-manifest.txt
+          python3 scripts/ci_annotate.py --tail 30 \
+            --title "REPRO-1 embedded toolchain paths" \
+            dist/embedded-paths.txt
       - uses: actions/upload-artifact@v4
         with:
           name: deployable-artifact
@@ -464,7 +485,26 @@ jobs:
       - name: artifact integrity gate (fail-closed)
         run: |
           mkdir -p artifacts
+          # `set +e` ONLY to capture the verdict for an annotation. The
+          # gate's exit code is read from PIPESTATUS and re-raised below,
+          # so this stays fail-closed. Runs #20 and #21 both failed here
+          # and the cause had to be reported INCONCLUSIVE, because the log
+          # needs credentials. This makes the reason readable. It does not
+          # change the outcome.
+          set +e
           bash scripts/check-artifact.sh 2>&1 | tee artifacts/artifact-gate.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            python3 scripts/ci_annotate.py --level error --tail 30 \
+              --title "artifact integrity gate FAILED (exit $rc)" \
+              artifacts/artifact-gate.log
+          else
+            python3 scripts/ci_annotate.py --tail 20 \
+              --title "artifact integrity gate passed" \
+              artifacts/artifact-gate.log
+          fi
+          exit "$rc"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: artifact-approval-log, path: artifacts/ }
@@ -620,6 +660,16 @@ jobs:
           # changes no production code and exists so the burn rules are
           # measured against the real mpl-core binary rather than assumed) = 97.
           [ "$n" -ge 108 ] || { echo "::error::expected >=108 passing tests, got $n"; fail=1; }
+
+          # Counts and the artifact under test, into an annotation.
+          { echo "artifact-under-test: $(sha256sum ../../target/deploy/phew_lock.so | cut -d' ' -f1)"
+            echo "passed: $n   failed: $f"
+            echo "binaries reporting ok: $(grep -cE '^test result: ok' /tmp/it.log || true)"
+            grep -oE 'Running tests.[a-z0-9_]+\.rs' /tmp/it.log | sort -u || true
+          } > /tmp/runtime-evidence.txt 2>&1 || true
+          python3 ../../scripts/ci_annotate.py --tail 30 \
+            --title "CI-2 runtime: artifact + test counts" \
+            /tmp/runtime-evidence.txt
           exit $fail
       - uses: actions/upload-artifact@v4
         if: always()
@@ -1040,6 +1090,8 @@ jobs:
                    scripts/ci2-negative-fixture.py \
                    scripts/test-artifact-provenance.py \
                    scripts/test-ci2-isolation-runtime.py \
+                   scripts/ci_annotate.py \
+                   scripts/test-ci-evidence-channel.py \
                    docs/security/artifact-baseline.json \
                    docs/security/program-identity.json; do
             if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
@@ -1106,6 +1158,17 @@ jobs:
       # real symlinks rather than the Windows junctions used locally.
       - name: CI-2 runtime isolation (the workflow's own prologue)
         run: python3 scripts/test-ci2-isolation-runtime.py
+
+      # The suites' findings have to leave the runner. Actions logs are
+      # 403 and artifact downloads 401 without credentials, so after run
+      # #21 every CI-2 control had executed and none of its per-case
+      # results could be read - the honest verdict was INCONCLUSIVE.
+      # Annotations are readable; this proves each suite still emits one,
+      # on one line, at the right level, carrying real findings and the
+      # commit. Deleting an annotate() call would otherwise return the
+      # project to "exited 0, trust me".
+      - name: CI evidence channel (findings must leave the runner)
+        run: python3 scripts/test-ci-evidence-channel.py
 
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
@@ -1244,9 +1307,29 @@ jobs:
 
       - name: confirm the programs are deployed and executable on the cluster
         run: |
+          # D2 is NOT fixed here. `solana program show` is unchanged and
+          # this step still fails closed. What changes is that its output
+          # becomes readable: runs #20 and #21 both failed here and the
+          # cause could only be INFERRED, because the log needs
+          # credentials. Captured, annotated, exit code re-raised.
+          set +e
           for id in CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d                     TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb                     "$LOCK_ID"; do
-            solana program show "$id" | tee -a artifacts/deployed.txt
+            solana program show "$id" 2>&1 | tee -a artifacts/deployed.txt
+            rc=${PIPESTATUS[0]}
+            echo "exit=$rc for $id" >> artifacts/deployed.txt
+            [ "$rc" -eq 0 ] || worst=$rc
           done
+          set -e
+          if [ -n "${worst:-}" ]; then
+            python3 scripts/ci_annotate.py --level error --tail 30 \
+              --title "D2 evidence: solana program show FAILED" \
+              artifacts/deployed.txt
+            echo "::error::solana program show failed; see the annotation. D2 is unfixed by design (LOADER-1)."
+            exit "$worst"
+          fi
+          python3 scripts/ci_annotate.py --tail 30 \
+            --title "D2 evidence: solana program show output" \
+            artifacts/deployed.txt
 
       # Real validator evidence that DOES exist: the program deployed through
       # the actual BPF loader and the cluster reports it executable. That is one

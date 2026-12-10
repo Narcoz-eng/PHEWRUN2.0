@@ -44,6 +44,13 @@ CHECKER = os.path.join(HERE, "check-workflow.py")
 FIXTURE = os.path.join(HERE, "ci2-negative-fixture.py")
 
 BASH = shutil.which("bash") or "bash"
+# Annotations are the only channel out of Actions that needs no credentials:
+# logs return 403 and artifact downloads 401. Run #21 executed every case and
+# exited 0, and the per-case results were unreadable - so the honest verdict
+# was INCONCLUSIVE. See scripts/ci_annotate.py.
+sys.path.insert(0, HERE)
+from ci_annotate import annotate  # noqa: E402
+
 results = []
 
 
@@ -429,6 +436,13 @@ def main():
     isolation()
     fixture()
     bad = [n for n, ok, _ in results if not ok]
+    annotate("CI-2 provenance suite",
+             ["commit: %s" % (os.environ.get("GITHUB_SHA") or "<local>")]
+             + ["%-4s %s" % ("PASS" if ok else "FAIL", n)
+                for n, ok, _ in results]
+             + ["totals: %d passed, %d failed, %d checks"
+                % (len(results) - len(bad), len(bad), len(results))],
+             level="error" if bad else "notice")
     sys.stdout.write("\n%d passed, %d failed, %d checks\n"
                      % (len(results) - len(bad), len(bad), len(results)))
     if bad:

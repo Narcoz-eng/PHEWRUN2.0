@@ -58,6 +58,13 @@ BASH = shutil.which("bash") or "bash"
 
 UNSAFE = [BASH, "-e"]
 
+# Annotations are the only channel out of Actions that needs no credentials:
+# logs return 403 and artifact downloads 401. Run #21 executed every case and
+# exited 0, and the per-case results were unreadable - so the honest verdict
+# was INCONCLUSIVE. See scripts/ci_annotate.py.
+sys.path.insert(0, HERE)
+from ci_annotate import annotate  # noqa: E402
+
 results = []
 
 
@@ -294,6 +301,14 @@ def main():
     bad = [n for n, ok, _ in results if not ok]
     sys.stdout.write("\n%d passed, %d failed, %d checks\n"
                      % (len(results) - len(bad), len(bad), len(results)))
+    annotate("CI-1 fail-closed suite",
+             ["commit: %s" % (os.environ.get("GITHUB_SHA") or "<local>"),
+              "shell under test: %s" % " ".join(declared_shell() or ["<none>"])]
+             + ["%-4s %s" % ("PASS" if ok else "FAIL", n)
+                for n, ok, _ in results]
+             + ["totals: %d passed, %d failed, %d checks"
+                % (len(results) - len(bad), len(bad), len(results))],
+             level="error" if bad else "notice")
     if bad:
         sys.stdout.write("CI-1 REGRESSION TESTS FAILED\n")
         return 1

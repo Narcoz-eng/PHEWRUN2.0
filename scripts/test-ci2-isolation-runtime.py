@@ -42,6 +42,13 @@ WF = os.path.join(REPO, ".github", "workflows", "verify.yml")
 BASH = shutil.which("bash") or "bash"
 GIT = shutil.which("git") or "git"
 
+# Annotations are the only channel out of Actions that needs no credentials:
+# logs return 403 and artifact downloads 401. Run #21 executed every case and
+# exited 0, and the per-case results were unreadable - so the honest verdict
+# was INCONCLUSIVE. See scripts/ci_annotate.py.
+sys.path.insert(0, HERE)
+from ci_annotate import annotate  # noqa: E402
+
 results = []
 not_executed = []
 
@@ -426,6 +433,21 @@ def _make_junction(link, target):
 
 def finish():
     bad = [n for n, ok, _ in results if not ok]
+
+    # The evidence, into an annotation. This is what makes the per-case
+    # results readable without credentials; it changes no verdict.
+    lines = ["commit: %s" % (os.environ.get("GITHUB_SHA") or "<local>"),
+             "platform: %s" % sys.platform]
+    for n, ok, detail in results:
+        lines.append("%-4s %s%s" % ("PASS" if ok else "FAIL", n,
+                                    ("  | " + detail) if detail else ""))
+    for n, why in not_executed:
+        lines.append("N/E  %s  | %s" % (n, why))
+    lines.append("totals: %d passed, %d failed, %d not executed"
+                 % (len(results) - len(bad), len(bad), len(not_executed)))
+    annotate("CI-2 runtime isolation", lines,
+             level="error" if bad else "notice")
+
     sys.stdout.write("\n%d passed, %d failed, %d NOT EXECUTED, %d checks total\n"
                      % (len(results) - len(bad), len(bad), len(not_executed),
                         len(results) + len(not_executed)))

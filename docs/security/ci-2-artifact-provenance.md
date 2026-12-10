@@ -258,6 +258,102 @@ decoration until their own negative tests ran.
 
 ---
 
+## 4.9 Run #21 — executed on Linux, and the evidence gap it exposed
+
+Run #21 (`47561481314`, head `e2a30f4cae616761c293a3c3f49a3a2a35217eb0`)
+ran the CI-2 architecture on ubuntu-latest for the first time.
+
+| Job | Run #20 | Run #21 |
+|---|---|---|
+| `program` | success | **success** — 13 steps, including the fingerprint, the negative test in its worktree, and the provenance gate |
+| **`program-runtime`** | **FAILURE** — 2 passed, 19 failed, 8 binaries never ran | **success** |
+| `audit` | success | **success** — CI-1, CI-2 provenance and CI-2 runtime isolation all executed |
+| `artifact-approval` | FAILURE | **FAILURE** — fail-closed, by design |
+| `validator` | FAILURE | **FAILURE** — step 10, D2, unchanged |
+
+**The contamination is gone.** Run #20's `program-runtime` tested a binary
+built from deliberately defective source and failed 19 of 21 tests in its
+first binary. Run #21's downloaded the published artifact, verified its
+SHA-256, and passed.
+
+### 4.9a What run #21 could not prove, and why
+
+Every control executed and the per-case results were **unreadable**. The
+Actions logs API returns **403** and artifact downloads **401** without
+credentials, so the strongest available claim was “the step exited 0”.
+That is not per-case evidence, and five results had to be reported
+**INCONCLUSIVE**: the POSIX symlink cases, the production artifact hash,
+the published artifact identity, the approval gate's actual reason, and
+`program-runtime`'s test counts.
+
+Classification: **missing evidence**, not a defect in the controls.
+
+### 4.9b The fix: annotations, which are publicly readable
+
+Run #20's decisive evidence — *expected >=108 passing tests, got 2* and
+the eight test binaries that never ran — came from
+`GET /check-runs/{id}/annotations`, **with no credentials**. So every
+finding that matters now goes into an annotation as well as the log.
+
+`scripts/ci_annotate.py` emits one consolidated annotation per caller
+(GitHub caps them at 10 per level per step), percent-encodes newlines as
+`%0A` — without which Actions truncates at the first newline — and
+prints a plain block outside Actions so it is never a silent no-op.
+
+| Evidence | Annotation |
+|---|---|
+| CI-1 suite | per-case results + the shell under test |
+| CI-2 provenance suite | per-case results, 33 checks |
+| CI-2 runtime isolation | per-case results **and the aliasing mechanism** |
+| production fingerprint | sha256, size, commit, `$GITHUB_SHA` |
+| published artifact | the toolchain manifest |
+| REPRO-1 | the embedded path counts |
+| approval gate | the **failing assertion**, at `error` level |
+| runtime job | artifact under test + test counts + binaries that ran |
+| validator step 10 | `solana program show`'s actual output |
+
+**No verdict, exit code or control changed.** Each added `set +e` reads
+the code back from `PIPESTATUS` and re-raises it, so the approval gate and
+the validator step remain fail-closed. **D2 is not fixed** —
+`solana program show` is untouched and still fails the step; only its
+output became readable.
+
+### 4.9c The channel is itself a control, so it has a test
+
+`scripts/test-ci-evidence-channel.py` — **20 checks**. It runs each suite
+with `GITHUB_ACTIONS=true` and asserts the annotation appears exactly
+once, at the right level, **on one line** with encoded newlines, carrying
+per-check results and the commit; that the annotator's own contract holds;
+and that **no workflow command is emitted outside Actions**.
+
+Deleting an `annotate(...)` call would otherwise return the project to
+“exited 0, trust me” — silently.
+
+### 4.9d A fifth instance of the same defect class, caused by my own comment
+
+The CI-1 rule for `set +e` read:
+
+```python
+if "set +e" in run and not ("PIPESTATUS" in run or "$?" in run):
+```
+
+The comment I added to the artifact-approval step says *“…read from
+PIPESTATUS and re-raised below…”*. So when the CI-1 suite mutated the real
+`rc=${PIPESTATUS[0]}` assignment to `rc=0`, the word still appeared —
+**in prose** — and the check stayed satisfied.
+
+The suite caught it: a case that had been passing began to fail, for the
+right reason. Fixed by stripping comments before inspecting the code, and
+by requiring the inspection **form** (`PIPESTATUS[` or `$?`) rather
+than a bare identifier prose can contain.
+
+**Fifth time a check in this project was satisfied by text that does not
+execute**, after `$GITHUB_SHA` in an error message, the fingerprint in a
+`cp`, bare identifiers in an `echo`/`mkdir`, and a `case`
+pattern without its subject. The rule now reads: **match the construct
+that carries the behaviour, never the identifier.**
+
+---
 ## 5. Local validation
 
 | Check | Result |

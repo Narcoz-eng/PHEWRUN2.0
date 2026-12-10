@@ -102,6 +102,7 @@ CRITICAL_GATES = (
     "scripts/test-ci-fail-closed.py",
     "scripts/test-artifact-provenance.py",
     "scripts/test-ci2-isolation-runtime.py",
+    "scripts/test-ci-evidence-channel.py",
     "scripts/ci2-negative-fixture.py",
     "outcome-audit",
 )
@@ -223,8 +224,17 @@ def check_fail_closed(doc, jobs, problems):
                 # `set +e` reaches the same place by another route: it disables
                 # -e, so a failing gate no longer ends the step. That is only
                 # acceptable when the step then INSPECTS the code itself.
-                if "set +e" in run and not (
-                    "PIPESTATUS" in run or "$?" in run
+                #
+                # Comments are stripped first, and the INSPECTION FORM is what
+                # is required - `PIPESTATUS[` or `$?`, not the bare word. The
+                # first version of this rule checked `"PIPESTATUS" in run`, and
+                # a comment in the artifact-approval step reading "read from
+                # PIPESTATUS and re-raised below" satisfied it even after the
+                # real assignment was deleted. Fifth time a check in this file
+                # was satisfied by text that does not execute.
+                code = _strip_comments(run)
+                if "set +e" in code and not (
+                    "PIPESTATUS[" in code or "$?" in code
                 ):
                     problems.append(
                         "%s step %d (%s) disables `set +e` around the critical "
